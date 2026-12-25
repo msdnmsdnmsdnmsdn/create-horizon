@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "create:block/mechanical_drill"
+    },
+    "facing=east": {
+      "model": "create:block/mechanical_drill",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "create:block/mechanical_drill",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "create:block/mechanical_drill",
+      "y": 270
+    }
+  }
+}

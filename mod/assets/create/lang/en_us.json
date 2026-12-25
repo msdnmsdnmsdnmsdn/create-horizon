@@ -14,5 +14,7 @@
   "item.create.copper_sheet": "Copper Sheet",
   "block.create.basin": "Basin",
   "block.create.mechanical_mixer": "Mechanical Mixer",
-  "block.create.chute": "Chute"
+  "block.create.chute": "Chute",
+  "block.create.mechanical_drill": "Mechanical Drill",
+  "item.create.andesite_casing": "Andesite Casing"
 }

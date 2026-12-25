@@ -20,6 +20,7 @@
 //! | `create:mechanical_press` | `shaft(axis).consuming(8)` | 机械压印机占位：只消耗应力，用来验证过载停转（手摇曲柄 8 应力容量带动 32 RPM 的压印机 256 消耗 → 停转） |
 //! | `create:millstone` | `shaft(axis).consuming(8)` | 研磨机：消耗 8 SU/RPM，配合 `milling.rs` 的 `create:milling` 配方 |
 //! | `create:mechanical_mixer` | `shaft(axis).consuming(8)` | 机械搅拌器：消耗 8 SU/RPM，放在工作盆上方时驱动 `mixing.rs` 的 `create:mixing` 配方 |
+//! | `create:mechanical_drill` | `shaft(axis).consuming(8)` | 机械钻头：消耗 8 SU/RPM，按 `facing` 破坏并掉落正前方方块（`drill.rs`，模板 `carved_pumpkin`） |
 //!
 //! 待做（下一步）：
 //! - 大齿轮占 2×2 格（需要多方块/形状与碰撞）；
@@ -49,6 +50,8 @@ pub const BASIN: &str = "create:basin";
 pub const MECHANICAL_MIXER: &str = "create:mechanical_mixer";
 /// 滑槽（P3：单槽容器，逻辑见 `chute.rs`）。
 pub const CHUTE: &str = "create:chute";
+/// 机械钻头（P2 第四台加工机，逻辑见 `drill.rs`）。
+pub const MECHANICAL_DRILL: &str = "create:mechanical_drill";
 
 /// 创造马达输出转速（RPM）。
 pub const CREATIVE_MOTOR_RPM: f32 = 64.0;
@@ -66,12 +69,14 @@ pub const PRESS_IMPACT: f32 = 8.0;
 pub const MILL_IMPACT: f32 = 8.0;
 /// 机械搅拌器的应力消耗（Create 里搅拌器是 8 SU / RPM）。
 pub const MIXER_IMPACT: f32 = 8.0;
+/// 机械钻头的应力消耗（Create 里钻头是 8 SU / RPM）。
+pub const DRILL_IMPACT: f32 = 8.0;
 
 /// 声明到世界的方块（`Hooks::blocks` 里逐条 `Block::new(id, template)`）。
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 11] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 12] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -84,6 +89,8 @@ pub const DECLARED_BLOCKS: [(&str, &str); 11] = [
     (DEPOT, "minecraft:stone"),
     (BASIN, "minecraft:stone"),
     (CHUTE, "minecraft:stone"),
+    // 钻头需要水平朝向 facing 属性，用只有 facing 的原版模板
+    (MECHANICAL_DRILL, "minecraft:carved_pumpkin"),
 ];
 
 /// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。
@@ -105,6 +112,28 @@ fn axis_of(host: &dyn ServerHost, state: mod_api::BlockState) -> Direction {
     }
 }
 
+/// 把方块状态的 `facing` 属性（north/south/east/west/up/down）解析成方向，缺省 North。
+pub fn facing_of(host: &dyn ServerHost, state: mod_api::BlockState) -> Direction {
+    let metadata = host.block_states();
+    match state.property(&metadata, "facing") {
+        Ok(Some("north")) => Direction::North,
+        Ok(Some("south")) => Direction::South,
+        Ok(Some("west")) => Direction::West,
+        Ok(Some("east")) => Direction::East,
+        Ok(Some("up")) => Direction::Up,
+        Ok(Some("down")) => Direction::Down,
+        _ => Direction::North,
+    }
+}
+
+/// `facing` 折算成传动轴轴向量（水平朝向 → x 或 z 轴）。
+fn facing_axis(host: &dyn ServerHost, state: mod_api::BlockState) -> Direction {
+    match facing_of(host, state) {
+        Direction::East | Direction::West => Direction::East,
+        _ => Direction::South,
+    }
+}
+
 /// 在 `Hooks::register` 里为 5 个方块挂 `horizon:kinetic` 能力。
 ///
 /// 节点是固定的（只随 `axis` 变），所以每个方块用 `FixedKineticHandler` 即可；
@@ -118,6 +147,7 @@ pub fn register(r: &mut dyn Registrar) {
     let press: BlockKey = r.block_key(MECHANICAL_PRESS);
     let mill: BlockKey = r.block_key(MILLSTONE);
     let mixer: BlockKey = r.block_key(MECHANICAL_MIXER);
+    let drill: BlockKey = r.block_key(MECHANICAL_DRILL);
 
     r.block_capability(&KINETIC, &press, |host, _side, state, _be| {
         let axis = axis_of(host, state);
@@ -130,6 +160,10 @@ pub fn register(r: &mut dyn Registrar) {
     r.block_capability(&KINETIC, &mixer, |host, _side, state, _be| {
         let axis = axis_of(host, state);
         Some(fixed(KineticNode::shaft(axis).consuming(MIXER_IMPACT)))
+    });
+    r.block_capability(&KINETIC, &drill, |host, _side, state, _be| {
+        let axis = facing_axis(host, state);
+        Some(fixed(KineticNode::shaft(axis).consuming(DRILL_IMPACT)))
     });
 
     r.block_capability(&KINETIC, &shaft, |host, _side, state, _be| {
