@@ -11,7 +11,8 @@
 //! - 简化点：无过滤槽（黄铜隧道）、不分面选择、无音效。
 
 use mod_api::{
-    move_resources, BlockEntityPart, BlockEntityTickEvent, BlockPart, Registrar, ServerHost, ITEMS,
+    move_resources, BlockEntityPart, BlockEntityTickEvent, BlockPart, HostTransaction, Registrar,
+    ServerHost, ITEMS,
 };
 
 /// 安山隧道的方块 id（与 `kinetic.rs` 的声明一致）。
