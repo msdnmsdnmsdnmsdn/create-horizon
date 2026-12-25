@@ -1,0 +1,18 @@
+{
+  "type": "create:haunting",
+  "ingredients": [
+    {
+      "item": "minecraft:lapis_lazuli"
+    }
+  ],
+  "results": [
+    {
+      "chance": 0.75,
+      "id": "minecraft:prismarine_shard"
+    },
+    {
+      "chance": 0.125,
+      "id": "minecraft:prismarine_crystals"
+    }
+  ]
+}
