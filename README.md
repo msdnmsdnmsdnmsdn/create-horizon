@@ -33,11 +33,12 @@ create-horizon/
 │   ├── Cargo.toml
 │   ├── src/
 │   │   ├── lib.rs            ← Hooks：blocks 声明 + register 能力
-│   │   ├── kinetic.rs        ← 已接入内置 horizon:kinetic 网络的 7 个方块（5 动力件 + 压印机 + 研磨机）
+│   │   ├── kinetic.rs        ← 已接入内置 horizon:kinetic 网络的方块（5 动力件 + 压印机 + 研磨机 + 置物台声明）
+│   │   ├── crank.rs          ← 手摇曲柄右键驱动（短时 32 RPM）
 │   │   ├── stress.rs         ← 应力（占位，内置网络已含应力汇总）
 │   │   ├── processing.rs     ← 加工机（机械压印机：2 槽容器 + 进度 + `create:pressing` 数据驱动配方）
 │   │   ├── milling.rs        ← 研磨机（2 槽容器 + 进度 + `create:milling` 配方 + 概率产物）
-│   │   ├── logistics.rs      ← 物流
+│   │   ├── logistics.rs      ← 物流（已接入：置物台 `create:depot` 单槽容器）
 │   │   ├── contraptions.rs   ← 动态结构（需上游 API）
 │   │   └── ponder.rs         ← 游戏内图解
 │   ├── assets/create/        ← blockstates / models / items / lang（当前用原版贴图占位）

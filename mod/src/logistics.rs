@@ -31,3 +31,20 @@ impl BeltItem {
 pub mod belt {
     //! 参照 Create `content/kinetics/belt/BeltBlockEntity`、`BeltInventory`。
 }
+
+use mod_api::{BlockKey, ModContainer, Registrar};
+
+/// 置物台（`create:depot`）的注册：单槽容器，六个面都可放入/取出（漏斗、发射器等走 `ITEMS` 能力）。
+pub fn register(r: &mut dyn Registrar) {
+    let depot: BlockKey = r.block_key(crate::kinetic::DEPOT);
+    r.block_container(
+        &depot,
+        ModContainer {
+            slots: 1,
+            faces: [vec![0], vec![0], vec![0], vec![0], vec![0], vec![0]],
+            inputs: vec![0],
+            outputs: vec![0],
+            menu: None,
+        },
+    );
+}

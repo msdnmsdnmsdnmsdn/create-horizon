@@ -40,6 +40,8 @@ pub const HAND_CRANK: &str = "create:hand_crank";
 pub const MECHANICAL_PRESS: &str = "create:mechanical_press";
 /// 研磨机（P2 第二台加工机，配方见 `milling.rs`）。
 pub const MILLSTONE: &str = "create:millstone";
+/// 置物台（P3 物流第一件：单槽容器，不接动力网络）。
+pub const DEPOT: &str = "create:depot";
 
 /// 创造马达输出转速（RPM）。
 pub const CREATIVE_MOTOR_RPM: f32 = 64.0;
@@ -60,7 +62,7 @@ pub const MILL_IMPACT: f32 = 8.0;
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 7] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 8] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -68,6 +70,8 @@ pub const DECLARED_BLOCKS: [(&str, &str); 7] = [
     (HAND_CRANK, "minecraft:oak_log"),
     (MECHANICAL_PRESS, "minecraft:oak_log"),
     (MILLSTONE, "minecraft:oak_log"),
+    // 置物台不需要轴向状态，直接用普通方块模板
+    (DEPOT, "minecraft:stone"),
 ];
 
 /// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。

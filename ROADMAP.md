@@ -84,6 +84,11 @@
 
 ## P3 · 物流
 
+**进度（2026-12-25）**
+- ✅ 第一件 **置物台**（`create:depot`，`mod/src/logistics.rs`）：`Block::new` 声明（模板 `minecraft:stone`，不需要轴向），`r.block_container` 单槽容器（`slots: 1`，六面都可放入/取出，漏斗/发射器经 `ITEMS` 能力互通）；blockstate/模型/物品模型/掉落表/语言文件齐全。
+- ✅ 压印机追加两条原版物品配方：甘蔗→纸、草方块→土径（`data/create/recipe/pressing/{sugar_cane,path_from_grass}.json`）。
+- ⬜ 待做：传送带（`BeltPart` + 物品推进）、漏斗/滑槽、带筛选的漏斗；传送带上的物品渲染。
+
 **做什么**
 - 传送带（belt）成链运输与上下料、chute、funnel（含智能漏斗过滤）、depot、weighted ejector、package（打包机/包裹/蛙港）→ 建议把包网 packaging 放到 P3.5。
 - 物品运输统一走 Horizon 的 `ITEMS` capability（`ResourceHandler<ItemResource>` + `Transaction`），保证与漏斗/发射器兼容。
