@@ -1,0 +1,54 @@
+name: horizon-mod-ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check-native-mod:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable) + wasm32 target
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup target add wasm32-unknown-unknown
+
+      - name: Cache cargo + tool binary
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ runner.os }}-horizon-mod-v1
+
+      - name: Install cargo-horizon-mod
+        run: |
+          if ! command -v cargo-horizon-mod >/dev/null 2>&1; then
+            cargo install --locked --git https://github.com/horizon-rust/horizon cargo-horizon-mod
+          fi
+
+      - name: Materialize pinned native project (current Nightly SDK)
+        run: bash tools/ci_prepare_project.sh
+
+      - name: cargo horizon-mod check (host + wasm32 compile check)
+        working-directory: .ci/project
+        run: cargo horizon-mod check
+
+      - name: cargo horizon-mod build (.hmod)
+        working-directory: .ci/project
+        run: cargo horizon-mod build
+
+      - name: Upload .hmod artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: create-horizon-hmod
+          path: .ci/project/target/horizon-mod/*.hmod
+          if-no-files-found: error
