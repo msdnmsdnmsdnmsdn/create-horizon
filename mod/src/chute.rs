@@ -8,7 +8,7 @@
 //!   用 `LevelRef::pop_resource` 把物品从下方弹出并清槽。
 
 use mod_api::{
-    BlockEntityPart, BlockEntityTickEvent, BlockPart, Direction, Host, HostBlockStates,
+    BlockEntityPart, BlockEntityTickEvent, BlockPart, Direction, HostBlockStates,
     HostTransaction, ItemResource, Registrar, ServerHost, ITEMS,
 };
 
@@ -43,7 +43,7 @@ impl BlockEntityPart for ChutePart {
             let resource = ItemResource::of(&stack);
             let want = stack.count();
             let moved = host
-                .transaction(|host, tx| Ok(target.insert_any(host, tx, &resource, want)))
+                .transaction(|host, tx| Ok::<u32, ()>(target.insert_any(host, tx, &resource, want)))
                 .unwrap_or(0);
             if moved > 0 {
                 if moved >= stack.count() {
