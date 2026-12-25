@@ -1,0 +1,59 @@
+# 测试指南（自测用）
+
+> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（14 个方块 / 6 个物品 / 64 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
+
+## 一、拿构建产物（.hmod）
+
+1. 打开 Actions：https://github.com/msdnmsdnmsdnmsdn/create-horizon/actions/workflows/ci.yml
+2. 点最新一次成功的运行（当前为 `#27` / 提交 `c9638a5`）。
+3. 页面底部 **Artifacts** 里下载 `create-horizon-hmod`（zip，里面是一个 `.hmod` 文件）。
+4. 把 `.hmod` 放进 Horizon 的模组目录（和 Horizon 其它 mod 一样加载），开一个世界。
+
+## 二、方块清单与测试点（14 个）
+
+> 所有方块/物品目前都用原版模板材质占位（`README.md` 有说明），外形不对是预期现象。
+
+### P1 动力（`mod/src/kinetic.rs`，挂 Horizon 内置 `horizon:kinetic` 网络）
+| 方块 | 模板 | 行为 / 怎么测 |
+|---|---|---|
+| `create:shaft` | oak_log（axis） | 沿轴向传旋转 |
+| `create:cogwheel` | oak_log | 齿轮啮合反向、1:1 |
+| `create:large_cogwheel` | oak_log | 简化成单格齿轮，factor 2（大↔小 1:2） |
+| `create:creative_motor` | oak_log | 产 64 RPM、应力容量 1e9（等价无限） |
+| `create:hand_crank` | oak_log | 空手右键输出 32 RPM / 8 应力，持续 60 tick（3 秒） |
+| `create:clutch` | oak_log | 空手右键切换接合/断开；断开时不加入网络，切断两端 |
+
+### P2 加工机（加工逻辑在各自的 `mod/src/*.rs`）
+| 方块 | 模板 | 行为 / 怎么测 |
+|---|---|---|
+| `create:mechanical_press` | oak_log | 2 槽（0 输入 / 1 输出），转速非 0 时按 `create:pressing` 配方压 100 tick |
+| `create:millstone` | oak_log | 2 槽，按 `create:milling` 配方研磨，支持 `processing_time` 与 `chance` 概率产物 |
+| `create:mechanical_mixer` | oak_log | 消耗 8 SU/RPM；必须放在**工作盆正上方**且转速非 0 才驱动工作盆 |
+| `create:basin` | stone | 18 槽（9 输入 / 9 输出）；上方是转动的搅拌器时按 `create:mixing` 多成分配方产出 |
+| `create:mechanical_drill` | carved_pumpkin（facing） | 有转速时每 20 tick 破坏并掉落 `facing` 正前方那一格 |
+| `create:mechanical_saw` | carved_pumpkin（facing） | 有转速时对 `facing` 正前方一格内实体造成 2 点伤害（`minecraft:generic`） |
+
+### P3 物流
+| 方块 | 模板 | 行为 / 怎么测 |
+|---|---|---|
+| `create:depot` | stone | 单槽容器（`ITEMS` 能力，六个面都可存取） |
+| `create:chute` | stone | 单槽容器；下方一格是空气时把槽内物品从下方弹出（`pop_resource`） |
+
+## 三、物品（6 个，均在 `Hooks::items` 用原版物品做模板）
+
+`create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`
+
+## 四、配方（64 条，全在 `mod/data/create/recipe/`）
+- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、离合器、机械钻头、机械锯、安山合金、安山机壳（10 条，按 Create 原版改 `c:` tag 为具体原版物品）
+- `pressing/`：铁板、金板、铜板/铜锭、甘蔗→纸、草方块→土径（5 条）
+- `milling/`：原版 47 条
+- `mixing/`：安山岩 + 铁粒 → 安山合金（1 条；含流体的搅拌配方未导入）
+
+## 五、已知缺口（测试时视为预期现象）
+- 全部 `menu: None`：机器没有 GUI，只能靠漏斗/置物台/手动交互；
+- 无客户端同步/旋转动画、无护目镜 HUD、无音效粒子；
+- 方块形状与贴图都是原版占位（axis/facing 的 blockstate 已配好旋转）；
+- 无红石：离合器/滑槽手动控制；
+- 无跨容器物品转移 API：漏斗、传送带、机械臂未做；
+- 无 contraption（轴承/活塞/矿车结构）、无列车、无流体（含流体配方跳过）、无装备/工具、无 Ponder；
+- 完整 Create 还差约 174 个方块与配套方块实体/渲染器，见 `ROADMAP.md` 与 `docs/INVENTORY.md`。
