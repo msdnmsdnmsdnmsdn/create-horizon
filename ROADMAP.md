@@ -65,8 +65,9 @@
 
 **进度（2026-12-25）**
 - ✅ 第一台加工机 **机械压印机**（`mod/src/processing.rs`）：`block_container` 2 槽容器（槽 0 输入铁锭、槽 1 输出铁板，漏斗可进出）；`MechanicalPressPart`（`BlockPart` + `BlockEntityPart` + `BlockEntityPartState<u32>` 进度存档）；`block_entity_tick` 用 `kinetic_speed_at` 判断是否有转速，有动力且槽位满足时 100 tick 消耗 1 铁锭产出 1 铁板（`create:iron_sheet` 在 `Hooks::items` 声明，模型/语言文件已加）。
-- ⚠️ 简化：配方写死铁锭→铁板（未接自定义 recipe type）；无 GUI（`menu: None`）；无动画/音效。
-- ⬜ 待做：接自定义配方类型与 Create 配方数据、GUI 菜单、更多加工机（搅拌、研磨等）。
+- ✅ 配方数据驱动：注册自定义配方类型 `create:pressing` + 原始 JSON 序列化器，配方在 `mod/data/create/recipe/pressing/*.json`（铁锭→铁板、金锭→金板，产物 `create:iron_sheet` / `create:golden_sheet`）；tick 里用 `host.recipes_of_type("create:pressing")` 读当前生效配方（支持数据包覆盖/`/reload`）并现场匹配。
+- ⚠️ 简化：只匹配单输入 `{"item": ...}` / 单产出，不支持 `#tag` 与多结果；无 GUI（`menu: None`）；无动画/音效。
+- ⬜ 待做：`#tag` 输入、机器 GUI 菜单、更多加工机（搅拌、研磨等）、把手写模板换回 Create 的方块形状与贴图。
 
 **做什么**
 - 传动件：gearbox / vertical gearbox、clutch、gearshift、encased chain drive、adjustable chain drive、belt（传送带与滑轮，含物品运输见 P3）、sequenced gearshift、speed controller、rotation speed controller。

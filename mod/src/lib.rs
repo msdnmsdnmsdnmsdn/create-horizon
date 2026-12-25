@@ -5,9 +5,10 @@
 //!
 //! 当前已接入：
 //! - `Hooks::blocks`：用代码声明 6 个动力方块（传动杆、小/大齿轮、创造马达、手摇曲柄、压印机占位）；
-//! - `Hooks::items`：声明物品 `create:iron_sheet`（压印机产物）；
+//! - `Hooks::items`：声明压印机产物 `create:iron_sheet`、`create:golden_sheet`；
 //! - `Hooks::register`：给动力方块挂 `horizon:kinetic` 能力（复用 Horizon 内置转速网络），
-//!   给机械压印机挂容器（2 槽）+ `MechanicalPressPart`（进度状态 + tick 压印铁锭→铁板）。
+//!   注册自定义配方类型 `create:pressing`（`data/create/recipe/pressing/*.json`），
+//!   给机械压印机挂容器（2 槽）+ `MechanicalPressPart`（进度状态 + tick 按配方压印）。
 //!
 //! 写更多代码前先读 Horizon 文档 `docs/modding/src/start/writing-hooks.md` 与
 //! `concepts/parts/block-entity-types.md`，并用 `cargo horizon-mod hooks <关键字>`
@@ -34,10 +35,13 @@ impl Hooks for Mod {
 
     /// 用代码声明模组物品（模板 + 覆盖项）。
     fn items(&self, _: &RegistrationContext, event: &mut ItemsEvent<'_>) {
-        // 压印机产物：贴图/行为先复制原版铁锭
-        event
-            .items
-            .push(Item::new(processing::OUTPUT_ITEM, "minecraft:iron_ingot"));
+        // 压印机产物（贴图/行为先复制原版金属锭）：铁板、金板
+        for (id, template) in [
+            (processing::PRESS_ITEMS[0], "minecraft:iron_ingot"),
+            (processing::PRESS_ITEMS[1], "minecraft:gold_ingot"),
+        ] {
+            event.items.push(Item::new(id, template));
+        }
     }
 
     /// 注册能力：给动力方块挂速度/应力网络节点。
