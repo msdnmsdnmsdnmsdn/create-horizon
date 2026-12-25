@@ -11,7 +11,7 @@
 
 use mod_api::{
     AttachmentCodec, AttachmentError, AttachmentType, BlockEntityPart, BlockEntityPartState,
-    BlockEntityTickEvent, BlockPart, Compound, HostBlockStates, Registrar, ServerHost, Tag,
+    BlockEntityTickEvent, BlockPart, Compound, Registrar, ServerHost, Tag,
     kinetic_speed_at,
 };
 

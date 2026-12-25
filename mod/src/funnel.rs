@@ -10,7 +10,7 @@
 //! - 简化点：不分朝向（固定「上吸下送」）、无过滤/红石强度分级、无音效。
 
 use mod_api::{
-    BlockEntityPart, BlockEntityTickEvent, BlockPart, Direction, Host, HostBlockStates,
+    BlockEntityPart, BlockEntityTickEvent, BlockPart, Direction, HostBlockStates,
     HostTransaction, ItemResource, ModContainer, Registrar, ServerHost, ITEMS,
 };
 
@@ -32,7 +32,7 @@ fn push_down(host: &mut dyn ServerHost, pos: [i32; 3], stack: &mod_api::ItemStac
     let resource = ItemResource::of(stack);
     let want = stack.count();
     let moved = host
-        .transaction(|host, tx| target.insert_any(host, tx, &resource, want))
+        .transaction(|host, tx| Ok(target.insert_any(host, tx, &resource, want)))
         .unwrap_or(0);
     Some(moved)
 }
@@ -54,7 +54,7 @@ fn pull_from_above(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<mod_api::
         let cap = host.max_stack_size(resource.item()).unwrap_or(64).max(1);
         let want = have.min(cap);
         let moved = host
-            .transaction(|host, tx| source.extract(host, tx, index, &resource, want))
+            .transaction(|host, tx| Ok(source.extract(host, tx, index, &resource, want)))
             .unwrap_or(0);
         if moved > 0 {
             if let Some(stack) = resource.to_stack(moved) {

@@ -43,7 +43,7 @@ impl BlockEntityPart for ChutePart {
             let resource = ItemResource::of(&stack);
             let want = stack.count();
             let moved = host
-                .transaction(|host, tx| target.insert_any(host, tx, &resource, want))
+                .transaction(|host, tx| Ok(target.insert_any(host, tx, &resource, want)))
                 .unwrap_or(0);
             if moved > 0 {
                 if moved >= stack.count() {
