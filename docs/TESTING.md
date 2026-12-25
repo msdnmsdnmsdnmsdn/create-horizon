@@ -1,6 +1,6 @@
 # 测试指南（自测用）
 
-> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（16 个方块 / 6 个物品 / 66 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
+> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（17 个方块 / 7 个物品 / 67 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
 
 ## 一、拿构建产物（.hmod）
 
@@ -9,7 +9,7 @@
 3. 页面底部 **Artifacts** 里下载 `create-horizon-hmod`（zip，里面是一个 `.hmod` 文件）。
 4. 把 `.hmod` 放进 Horizon 的模组目录（和 Horizon 其它 mod 一样加载），开一个世界。
 
-## 二、方块清单与测试点（16 个）
+## 二、方块清单与测试点（17 个）
 
 > 所有方块/物品目前都用原版模板材质占位（`README.md` 有说明），外形不对是预期现象。
 
@@ -33,6 +33,7 @@
 | `create:basin` | stone | 18 槽（9 输入 / 9 输出）；上方是转动的搅拌器时按 `create:mixing` 多成分配方产出 |
 | `create:mechanical_drill` | carved_pumpkin（facing） | 有转速时每 20 tick 破坏并掉落 `facing` 正前方那一格 |
 | `create:mechanical_saw` | carved_pumpkin（facing） | 有转速时对 `facing` 正前方一格内实体造成 2 点伤害（`minecraft:generic`） |
+| `create:encased_fan` | carved_pumpkin（facing） | 消耗 8 SU/RPM；有转速时把 `facing` 正前方 3 格内的实体（含掉落物）沿朝向推走，转速越高推得越快 |
 
 ### P3 物流
 | 方块 | 模板 | 行为 / 怎么测 |
@@ -41,12 +42,12 @@
 | `create:chute` | stone | 单槽容器；下方是容器（箱子/熔炉/置物台/工作盆等）就把物品送进去，下方是空气则弹出；红石信号锁住 |
 | `create:funnel` | stone | 单槽容器；槽空时从上方容器抽一组，槽有物品时送进下方容器或向下掉出；红石信号停用 |
 
-## 三、物品（6 个，均在 `Hooks::items` 用原版物品做模板）
+## 三、物品（7 个，均在 `Hooks::items` 用原版物品做模板）
 
-`create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`
+`create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`、`create:propeller`
 
-## 四、配方（66 条，全在 `mod/data/create/recipe/`）
-- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳（12 条，按 Create 原版改 `c:` tag 为具体原版物品；漏斗配方为简化版）
+## 四、配方（67 条，全在 `mod/data/create/recipe/`）
+- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳、螺旋桨、鼓风机（14 条，按 Create 原版改 `c:` tag 为具体原版物品；漏斗配方为简化版）
 - `pressing/`：铁板、金板、铜板/铜锭、甘蔗→纸、草方块→土径（5 条）
 - `milling/`：原版 47 条
 - `mixing/`：安山岩 + 铁粒 → 安山合金（1 条；含流体的搅拌配方未导入）

@@ -37,7 +37,7 @@
 - 版本范围支持 `||`（OR）与简写版本（`1` / `1.2` 缺位补 0）
 - `discover()` 自动扫描模组目录 `data/<ns>/recipe/**.json` 作为数据包配方（`recipe/<...>` 暂存路径），加载时自动进注册表
 - 失败传播：依赖了失败模组的模组会被标记为失败并跳过（`depends on failed mod '...'`）
-- `ModList`（`mods.list.json`）：模组启用/禁用清单，`discover_enabled` 按清单过滤
+- `ModList`（`mods.list.json`）：模组启用/禁用清单，`discover_enabled` 按清单过滤；CLI `modlist list|enable|disable` 可读写它，`check` 会跳过被禁用的模组（缺了依赖会如实报错）
 - 平铺 `*.json` 清单解析失败时静默跳过（避免把 `mods.list.json` 之类当模组）
 
 ## 用法
@@ -45,11 +45,16 @@
 # 单元测试（本机离线可跑）
 cargo test --manifest-path loader/Cargo.toml --offline
 
-# CLI 检查一个 mods 目录（打印发现结果、依赖问题与加载顺序）
+# CLI 检查一个 mods 目录（打印发现结果、依赖问题与加载顺序；会读取目录里的 mods.list.json）
 cargo run --manifest-path loader/Cargo.toml -- check loader/examples/mods --engine 26.3.0
+
+# 模组清单：列出 / 禁用 / 启用（改写 <mods-dir>/mods.list.json，禁用的模组不参与 check 解析）
+cargo run --manifest-path loader/Cargo.toml -- modlist loader/examples/mods list
+cargo run --manifest-path loader/Cargo.toml -- modlist loader/examples/mods disable create-addon
+cargo run --manifest-path loader/Cargo.toml -- modlist loader/examples/mods enable create-addon
 ```
 
 ## 现状 / 没做的
 - 入口目前按 `HashMap<String, Box<dyn HorizonMod>>` 的 catalog 查找，还没有把 `.hmod` 的静态/动态库真正 dlopen 起来（这一步要写进 `horizon-mod-host`，需要完整引擎构建环境）。
 - 还没有 Mixin 字节码/函数替换实现，只解析了清单里的 `mixins` 字段。
-- 版本范围不支持 `||`、预发布通配等完整 npm semver 语法。
+- 版本范围支持 `||` 与简写版本，但还不支持预发布通配等完整 npm semver 语法。

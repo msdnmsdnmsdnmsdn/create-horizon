@@ -20,5 +20,7 @@
   "block.create.mechanical_saw": "Mechanical Saw",
   "block.create.clutch": "Clutch",
   "block.create.funnel": "Funnel",
-  "block.create.water_wheel": "Water Wheel"
+  "block.create.water_wheel": "Water Wheel",
+  "block.create.encased_fan": "Encased Fan",
+  "item.create.propeller": "Propeller"
 }

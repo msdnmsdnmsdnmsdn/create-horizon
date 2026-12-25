@@ -33,7 +33,7 @@ create-horizon/
 │   ├── Cargo.toml
 │   ├── src/
 │   │   ├── lib.rs            ← Hooks：blocks 声明 + register 能力
-│   │   ├── kinetic.rs        ← 已接入内置 horizon:kinetic 网络的方块（传动件 + 水车 + 压印机 + 研磨机 + 搅拌器；另声明置物台/工作盆/滑槽/漏斗；钻头/锯按 facing 挂轴向；离合器按红石/状态动态接断；水车按四周是否贴水动态产能）
+│   │   ├── kinetic.rs        ← 已接入内置 horizon:kinetic 网络的方块（传动件 + 水车 + 压印机 + 研磨机 + 搅拌器；另声明置物台/工作盆/滑槽/漏斗；钻头/锯按 facing 挂轴向；离合器按红石/状态动态接断；水车按四周是否贴水动态产能；鼓风机按 facing 挂轴向并推走前方实体）
 │   │   ├── crank.rs          ← 手摇曲柄右键驱动（短时 32 RPM）
 │   │   ├── stress.rs         ← 应力（占位，内置网络已含应力汇总）
 │   │   ├── processing.rs     ← 加工机（机械压印机：2 槽容器 + 进度 + `create:pressing` 数据驱动配方）

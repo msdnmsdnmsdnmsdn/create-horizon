@@ -27,6 +27,7 @@ mod chute;
 mod clutch;
 mod contraptions;
 mod drill;
+mod fan;
 mod funnel;
 mod crank;
 mod kinetic;
@@ -58,6 +59,7 @@ impl Hooks for Mod {
             ("create:andesite_alloy", "minecraft:iron_ingot"),
             ("create:copper_sheet", "minecraft:copper_ingot"),
             ("create:andesite_casing", "minecraft:oak_planks"),
+            ("create:propeller", "minecraft:iron_ingot"),
         ] {
             event.items.push(Item::new(id, template));
         }
@@ -76,5 +78,6 @@ impl Hooks for Mod {
         saw::register(r);
         clutch::register(r);
         funnel::register(r);
+        fan::register(r);
     }
 }

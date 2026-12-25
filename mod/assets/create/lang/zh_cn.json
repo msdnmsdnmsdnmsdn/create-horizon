@@ -20,5 +20,7 @@
   "block.create.mechanical_saw": "机械锯",
   "block.create.clutch": "离合器",
   "block.create.funnel": "漏斗",
-  "block.create.water_wheel": "水车"
+  "block.create.water_wheel": "水车",
+  "block.create.encased_fan": "鼓风机",
+  "item.create.propeller": "螺旋桨"
 }
