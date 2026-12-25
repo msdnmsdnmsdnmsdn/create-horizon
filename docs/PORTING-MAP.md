@@ -26,7 +26,7 @@
 
 | Create 包 | 文件 / 行 | 主要机制 | Horizon 承接方式 | 风险 |
 |---|---:|---|---|---|
-| `content/kinetics` | 254 / 36,359 | `KineticBlockEntity` 转速、`RotationPropagator`/`KineticNetwork` 传播、应力、齿轮/传动杆/传送带/轴承/活塞/滑轮 | `BlockEntityPart` + `BlockEntityPartState` + `block_entity_tick` + `block_changed`；网络传播自己写（模组内全局状态或 Host/LevelRef 查询） | 无直接对应物，需重写网络算法；单格方块实体数量大，性能要早测 |
+| `content/kinetics` | 254 / 36,359 | `KineticBlockEntity` 转速、`RotationPropagator`/`KineticNetwork` 传播、应力、齿轮/传动杆/传送带/轴承/活塞/滑轮 | **用 Horizon 内置的 `horizon:kinetic` 网络**（`r.block_capability(&KINETIC, &block, ...)` + `KineticNode::shaft/cog`，已接入传动杆/齿轮/创造马达/手摇曲柄）；内置网络不含变速箱/离合/传送带/轴承/活塞，这些用 `BlockEntityPart` + `BlockEntityPartState` + `block_entity_tick` 自建（传送带可声明 `KineticLink` 跨距离连接） | 内置网络是单格节点，大齿轮 2×2、传送带/轴承/活塞需自写；速度同步到客户端和旋转渲染要自己做；单格方块实体数量大，性能要早测 |
 | `content/processing` | 33 / 5,368 | 压印、搅拌、研磨、锯切、辊压、清洗/烟熏/缠魂 | 方块实体 + `ITEMS`/`FLUIDS` 能力 + 自定义 recipe type/serializer | 配方格式升级；多方块判定用 `Pattern` |
 | `content/logistics` | 219 / 30,028 | 漏斗、滑槽、传送带运输、包裹、请求器 | `ITEMS` 能力 + `Transaction`（Horizon 对漏斗/发射器的传输有事务语义）+ 自写调度 | 包裹/请求器是大工程，可后置 |
 | `content/contraptions` | 185 / 26,597 | 活塞/轴承/滑轮/升降机/装配台把方块+方块实体整体移动成实体 | **无现成 API**：需上游 `mod API:`（移动结构）或 native route；渲染、碰撞、骑乘、交互、存档都要支持 | 最高，见 `HORIZON-GAPS.md` |

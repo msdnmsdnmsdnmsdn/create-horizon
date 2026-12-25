@@ -28,5 +28,13 @@ PY
 rm -rf "$PROJ/src" "$PROJ/Cargo.toml"
 cp -r "$ROOT/mod/src" "$ROOT/mod/Cargo.toml" "$PROJ/"
 
+# 资源与数据（方块状态/模型/掉落表）也带进 CI 工程，让 check/build 一起验证
+for dir in assets data; do
+  if [ -d "$ROOT/mod/$dir" ]; then
+    rm -rf "$PROJ/$dir"
+    cp -r "$ROOT/mod/$dir" "$PROJ/"
+  fi
+done
+
 echo "prepared $PROJ:"
 cat "$PROJ/horizon-mod.toml"

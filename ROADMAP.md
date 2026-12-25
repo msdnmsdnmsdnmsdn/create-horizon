@@ -41,20 +41,23 @@
 ## P1 · 动力核心（第一个能转的垂直切片）
 
 **进度（2026-12-25）**
-- ✅ 核心算法已移植到 `core/`：`KinematicGraph::propagate`（BFS 转速传播、环/多源冲突停转、应力容量/过载停转）与 `StressBalance`，13 个单测通过。
-- ⬜ 待做：把 `core/` 接进 `mod/` 的 `BlockEntityPart`（需要先从 SDK 摸清方块状态读写与 Part State API）。
+- ✅ 核心算法单测在 `core/`：`KinematicGraph::propagate`（BFS 转速传播、环/多源冲突停转、应力容量/过载停转）与 `StressBalance`，13 个单测通过；**仅作参考实现**。
+- ✅ **接入 Horizon 内置 `horizon:kinetic` 网络**（`mod/src/kinetic.rs`）：代码声明 5 个方块（`create:shaft`、`create:cogwheel`、`create:large_cogwheel`、`create:creative_motor`、`create:hand_crank`，模板 `minecraft:oak_log` 带 `axis`），用 `r.block_capability(&KINETIC, ...)` + `FixedKineticHandler` 回答 `KineticNode::{shaft,cog}`；创造马达 64 RPM/无限应力，手摇曲柄 32 RPM/8 应力，大齿轮 factor 2。配套 blockstate/model/物品模型/掉落表/语言文件已放 `mod/assets`、`mod/data`，CI 的 `check`/`build` 一并验证。
+- ⬜ 待做：手摇曲柄改成右键短时驱动；大齿轮 2×2 形状；转速同步到客户端 + 旋转模型渲染；护目镜 HUD 读数；加一个应力消耗方块（如压印机）打通「过载停转」验收。
+
+> 备注：上游 `kinetic` 模块文档明确不含变速箱/离合（自行用自定义 `KineticHandler` 建模）、不含 contraption、不替模组把速度同步到客户端。
 
 **做什么**（建议只做：传动杆 `shaft`、小齿轮 `cogwheel`、大齿轮 `large_cogwheel`、手摇曲柄 `hand_crank`、创造马达）
-1. 用 `BlockEntityPart` + `BlockEntityPartState` 建 `KineticBlockEntity` 等价物：保存 `speed`（RPM，带方向）、`source`、`stress`。
-2. `block_entity_tick` 里做 RotationPropagator：沿轴/齿轮啮合 BFS 传播转速（参考 Create `RotationPropagator`、`KineticNetwork`），带失效重算与上限保护。
-3. `BlockPart` 监听 `block_changed` / 放置移除，维护网络连接；应力超限时停转并回写方块状态。
+1. ~~用 `BlockEntityPart` + `BlockEntityPartState` 建 `KineticBlockEntity` 等价物~~ → 改用内置 `horizon:kinetic` 能力（节点只随 `axis` 变，`FixedKineticHandler` 足够）。
+2. ~~`block_entity_tick` 里做 RotationPropagator~~ → 引擎负责传播/冲突/应力；模组只声明节点。
+3. `BlockPart` 监听 `block_changed` / 放置移除：内置网络每次查询都会重新走连通分量，无需手动失效；但「手摇曲柄短时驱动」「渲染角度」需要 Part 状态（`BlockEntityPartState`）。
 4. 视觉先不做旋转动画（P1 验收只看数值，可用命令/日志/工具提示读转速与应力）。
 5. 客户端 HUD/工程师护目镜读数留到 P1.5。
 
 **验收**
 - 手摇曲柄 → 齿轮 → 传动杆链能按 1:2/2:1 比例算出正确 RPM；加应力负载后总应力超限会停转；拆掉中间方块后网络正确重算，无残留状态。
 
-**Horizon 落点**：`BlockEntityPart`、`block_entity_tick`、`block_entity_changed`（见 `docs/modding/src/concepts/parts/block-entity-types.md`）、`BlockPart::block_changed`、`BlockEntityPartState`。
+**Horizon 落点**：`horizon:kinetic`（`KINETIC`、`KineticNode`、`KineticHandler`、`kinetic_info_at`、`advance_angle`）、`BlockEntityPart`、`block_entity_tick`、`BlockPart::block_changed`、`BlockEntityPartState`。
 
 ---
 

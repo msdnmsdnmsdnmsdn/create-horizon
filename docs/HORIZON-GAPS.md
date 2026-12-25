@@ -40,6 +40,7 @@
 | 需求 | Horizon 已有 |
 |---|---|
 | 方块/物品声明与模板 | content mod（`horizon/block`、`horizon/item`、`shapes`、`state_properties`、tags、recipes、loot_table、structures） |
+| 转速/应力网络（Create 动力核心） | **已内置**：`horizon:kinetic` 能力（`KINETIC`、`KineticNode`/`KineticKind::{Shaft,Cog}`、`KineticHandler`、`FixedKineticHandler`、`kinetic_graph_at`/`kinetic_info_at`、`advance_angle`）。齿轮啮合反向 + speed_factor 缩放、应力容量/消耗汇总、过载/冲突停转都在引擎里；`block_capability(&KINETIC, &block, ...)` 即可接入。文档写明不含变速箱/离合（自行建模）、不含 contraption、不替模组同步速度到客户端 |
 | 方块与方块实体行为 | `BlockPart`、`BlockEntityPart`、`BlockEntityPartState`、`block_entity_tick`、`block_changed` |
 | 物品/流体/能量存储与传输 | `ITEMS`/`FLUIDS`/`ENERGY` 能力、`ResourceHandler<ItemResource>`、`block_container`、`block_fluids`、`block_energy`、`Transaction` |
 | 自定义配方类型 | `register_recipe_type`、`register_crafting_recipe_serializer`、`CraftingRecipeKind` |

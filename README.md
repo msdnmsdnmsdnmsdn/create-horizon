@@ -28,17 +28,19 @@ create-horizon/
 │   ├── INVENTORY.md          ← Create 规模自动盘点
 │   ├── PORTING-MAP.md        ← Create 模块 → Horizon API 对照表
 │   └── HORIZON-GAPS.md       ← Horizon 目前缺的 API / 要提的 `mod API:` issue
-├── mod/                      ← Horizon native 模组骨架（Rust）
+├── mod/                      ← Horizon native 模组（Rust + 资源）
 │   ├── horizon-mod.toml
 │   ├── Cargo.toml
-│   └── src/
-│       ├── lib.rs
-│       ├── kinetic.rs        ← 动力与转速
-│       ├── stress.rs         ← 应力
-│       ├── processing.rs     ← 加工机
-│       ├── logistics.rs      ← 物流
-│       ├── contraptions.rs   ← 动态结构（需上游 API）
-│       └── ponder.rs         ← 游戏内图解
+│   ├── src/
+│   │   ├── lib.rs            ← Hooks：blocks 声明 + register 能力
+│   │   ├── kinetic.rs        ← 已接入内置 horizon:kinetic 网络的 5 个动力方块
+│   │   ├── stress.rs         ← 应力（占位，内置网络已含应力汇总）
+│   │   ├── processing.rs     ← 加工机
+│   │   ├── logistics.rs      ← 物流
+│   │   ├── contraptions.rs   ← 动态结构（需上游 API）
+│   │   └── ponder.rs         ← 游戏内图解
+│   ├── assets/create/        ← blockstates / models / items / lang（当前用原版贴图占位）
+│   └── data/create/          ← loot_table 等
 └── tools/
     ├── create_inventory.py   ← 扫描 Create 仓库生成规模清单
     └── stage_content.py      ← 把 Create 的 assets/data 搬进 content mod 暂存目录

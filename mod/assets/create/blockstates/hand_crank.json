@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "create:block/hand_crank",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y": {
+      "model": "create:block/hand_crank"
+    },
+    "axis=z": {
+      "model": "create:block/hand_crank",
+      "x": 90
+    }
+  }
+}

@@ -1,13 +1,18 @@
-//! create-horizon：把 Create（机械动力）逐步移植到 Horizon 的原生模组骨架。
+//! create-horizon：把 Create（机械动力）逐步移植到 Horizon 的原生模组。
 //!
-//! 现在只有结构占位：注册与钩子都还没接。推进顺序见仓库根目录 `ROADMAP.md`：
+//! 推进顺序见仓库根目录 `ROADMAP.md`：
 //! P0 内容搬运 → P1 动力核心 → P2 加工机 → P3 物流 → P4 动态结构 → P5 列车/红石/装备 → P6 Ponder。
 //!
-//! 写代码前先读 Horizon 文档 `docs/modding/src/start/writing-hooks.md` 与
+//! 当前已接入（P1 第一片）：
+//! - `Hooks::blocks`：用代码声明 5 个动力方块（传动杆、小/大齿轮、创造马达、手摇曲柄）；
+//! - `Hooks::register`：给它们挂 `horizon:kinetic` 能力，直接复用 Horizon 内置的转速网络
+//!   （`mod_api::KINETIC` / `FixedKineticHandler`）。
+//!
+//! 写更多代码前先读 Horizon 文档 `docs/modding/src/start/writing-hooks.md` 与
 //! `concepts/parts/block-entity-types.md`，并用 `cargo horizon-mod hooks <关键字>`
-//! 查当前 build 实际存在的钩子（API 迭代很快，本文件里的注释只是导航）。
+//! 查当前 build 实际存在的钩子（API 迭代很快）。
 
-use mod_api::{self, Hooks};
+use mod_api::{self, BlocksEvent, Hooks, RegistrationContext, Registrar};
 
 mod contraptions;
 mod kinetic;
@@ -21,12 +26,13 @@ struct Mod;
 
 #[mod_api::horizon_mod]
 impl Hooks for Mod {
-    // P1 起点：在 register 里声明方块实体类型、挂上 kinetic::ShaftPart 之类的 BlockEntityPart。
-    // 参考文档写法（API 名称以当前 SDK 为准）：
-    //
-    // fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
-    //     let shaft = r.block_entity_type("shaft").blocks(&["shaft"]).build();
-    //     r.block_entity_part(&shaft, kinetic::ShaftPart::default())
-    //         .expect("native block entity type");
-    // }
+    /// 用代码声明模组方块（模板 + 状态属性）。
+    fn blocks(&self, _: &RegistrationContext, event: &mut BlocksEvent<'_>) {
+        kinetic::declare_blocks(event);
+    }
+
+    /// 注册能力：给动力方块挂速度/应力网络节点。
+    fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        kinetic::register(r);
+    }
 }

@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "minecraft:block/lapis_block",
+    "side": "minecraft:block/lapis_block"
+  }
+}

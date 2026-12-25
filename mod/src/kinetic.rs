@@ -1,69 +1,122 @@
 //! 动力与转速（ROADMAP P1）。
 //!
-//! 对应 Create：
-//! - `content/kinetics/KineticBlockEntity`：每格保存转速（RPM，带方向）与来源
-//! - `content/kinetics/KineticNetwork`、`RotationPropagator`：沿轴/齿轮啮合传播、失效重算
-//! - `foundation/blockEntity/SmartBlockEntity` 的 tick 调度
+//! 重要发现：Horizon 上游（main，`crates/horizon-mod-vocab/src/kinetic.rs`）已经内置了
+//! **Create 风格的转速网络**（`horizon:kinetic` 能力，`KineticNode` / `KineticHandler` /
+//! `kinetic_info_at` / `advance_angle`）：
+//! - 节点分 `Shaft`（传动杆）与 `Cog`（齿轮）：杆沿轴传，齿轮啮合反向并按 speed_factor 缩放；
+//! - 应力容量 / 消耗按网络汇总，过载或来源冲突整张网络转速为 0；
+//! - 方块通过 `r.block_capability(&KINETIC, &block_key, |host, side, state, be| ...)` 回答节点；
+//! - 所以这里**不再自己实现传播算法**：轴从方块状态的 `axis=x|y|z` 读出来，直接交给
+//!   `FixedKineticHandler`。自定义 crate `core/` 保留为算法参考与单测，以 Horizon 内置网络为准。
 //!
-//! Horizon 落点：
-//! - 方块实体类型用 `r.block_entity_type("...").blocks(&[...]).build()` 声明
-//! - 状态用 `BlockEntityPartState`（`AttachmentType`）保存，随区块存档、参与事务
-//! - 每 tick 逻辑写在 `BlockEntityPart::block_entity_tick`
-//! - 邻接变化用 `BlockPart::block_changed` 触发网络重算
+//! 已接入的方块（模板用 `minecraft:oak_log`，自带 `axis` 属性）：
+//! | 方块 id | 节点 | 说明 |
+//! |---|---|---|
+//! | `create:shaft` | `KineticNode::shaft(axis)` | 传动杆，1:1 沿轴传 |
+//! | `create:cogwheel` | `KineticNode::cog(axis)`，factor 1 | 小齿轮，啮合反向 |
+//! | `create:large_cogwheel` | `KineticNode::cog(axis)`，factor 2 | 大齿轮（简化成单格），小↔大 1:2 |
+//! | `create:creative_motor` | `shaft(axis).generating(64, 1e9)` | 创造马达：64 RPM，无限应力容量 |
+//! | `create:hand_crank` | `shaft(axis).generating(32, 8)` | 手摇曲柄：先做成常转 32 RPM / 8 应力（Create 原版是手动摇） |
 //!
-//! 这里先放纯数据定义，不依赖 `mod_api`，可以直接 `cargo test`。
+//! 待做（下一步）：
+//! - 大齿轮占 2×2 格（需要多方块/形状与碰撞）；
+//! - 手摇曲柄改成右键驱动（`use_block` 钩子给方块一个短时转速源）；
+//! - 同步转速到客户端 + 旋转模型渲染（`block_entity_submit` 里用 `advance_angle`）；
+//! - 护目镜 HUD 读数（`kinetic_info_at` 给出 rpm / 应力占用百分比）。
 
-/// 转速，单位 RPM；带符号表示方向（Create 约定：正负代表绕朝向轴的顺/逆时针）。
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
-pub struct Rpm(pub f32);
+use mod_api::{
+    Block, BlockKey, BlocksEvent, Direction, FixedKineticHandler, HostBlockStates, KineticHandler,
+    KineticNode, Registrar, ServerHost, KINETIC,
+};
 
-/// 一格转动源/负载在网络里的身份。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum KineticSource {
-    /// 创造马达等无限转速源
-    Creative,
-    /// 手摇曲柄等需要外力输入的源
-    Input,
-    /// 被其他方块带动的消费者
-    Neighbor,
-}
+/// 方块 id（Horizon 注册后完整 id）。
+pub const SHAFT: &str = "create:shaft";
+pub const COGWHEEL: &str = "create:cogwheel";
+pub const LARGE_COGWHEEL: &str = "create:large_cogwheel";
+pub const CREATIVE_MOTOR: &str = "create:creative_motor";
+pub const HAND_CRANK: &str = "create:hand_crank";
 
-/// 一格方块的动力状态，对应 Create 的 `KineticBlockEntity.speed` 等字段的最小集。
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct RotationState {
-    pub rpm: Rpm,
-    pub source: Option<KineticSource>,
-    /// 网络失效标记：下次 tick 重新传播（Create 的 `networkDirty`）
-    pub dirty: bool,
-}
+/// 创造马达输出转速（RPM）。
+pub const CREATIVE_MOTOR_RPM: f32 = 64.0;
+/// 创造马达的应力容量：足够大，等价于“无限应力”。
+pub const CREATIVE_MOTOR_CAPACITY: f32 = 1.0e9;
+/// 手摇曲柄输出转速（RPM）。
+pub const HAND_CRANK_RPM: f32 = 32.0;
+/// 手摇曲柄应力容量。
+pub const HAND_CRANK_CAPACITY: f32 = 8.0;
+/// 大齿轮的啮合倍率（Create：小齿轮 16 RPM → 大齿轮 32 RPM，方向相反）。
+pub const LARGE_COG_FACTOR: f32 = 2.0;
 
-impl RotationState {
-    /// 齿轮啮合：每啮合一级反向（Create 里齿轮的 `getRotationSpeedModifier` 返回 -1）。
-    pub fn meshed(self) -> Self {
-        Self {
-            rpm: Rpm(-self.rpm.0),
-            source: self.source,
-            dirty: false,
-        }
+/// 声明到世界的方块（`Hooks::blocks` 里逐条 `Block::new(id, template)`）。
+///
+/// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
+/// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
+pub const DECLARED_BLOCKS: [(&str, &str); 5] = [
+    (SHAFT, "minecraft:oak_log"),
+    (COGWHEEL, "minecraft:oak_log"),
+    (LARGE_COGWHEEL, "minecraft:oak_log"),
+    (CREATIVE_MOTOR, "minecraft:oak_log"),
+    (HAND_CRANK, "minecraft:oak_log"),
+];
+
+/// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。
+pub fn declare_blocks(event: &mut BlocksEvent<'_>) {
+    for (id, template) in DECLARED_BLOCKS {
+        event.blocks.push(Block::new(id, template));
     }
+}
 
-    /// 传动比：大齿轮对小齿轮按半径比缩放转速。
-    pub fn scaled(self, ratio: f32) -> Self {
-        Self {
-            rpm: Rpm(self.rpm.0 * ratio),
-            source: self.source,
-            dirty: false,
-        }
+/// 从方块状态读 `axis` 属性并映射成 Horizon 的方向（速度正方向）。
+/// `axis=x` → `East`，`axis=y` → `Up`，`axis=z` → `South`；没有该属性时退回 `Up`。
+fn axis_of(host: &dyn ServerHost, state: mod_api::BlockState) -> Direction {
+    let metadata = host.block_states();
+    match state.property(&metadata, "axis") {
+        Ok(Some("x")) => Direction::East,
+        Ok(Some("y")) => Direction::Up,
+        Ok(Some("z")) => Direction::South,
+        _ => Direction::Up,
     }
 }
 
-/// TODO(P1)：网络传播算法。
-/// 输入：世界查询句柄（`&dyn ServerHost` / `LevelRef`）+ 起始坐标 + 轴/朝向；
-/// 输出：写回各格 `RotationState`。
-pub fn propagate(_start: [i32; 3], _states: &mut [RotationState]) {
-    // 1) 找到网络里的转速源（马达/手摇曲柄）；
-    // 2) 按连接关系 BFS，边走边乘 `getRotationSpeedModifier`；
-    // 3) 有环且传动比乘积 ≠ 1 时冲突，按 Create 规则停转；
-    // 4) 标记所有写入的方块实体为需要同步。
-    todo!("P1: RotationPropagator")
+/// 在 `Hooks::register` 里为 5 个方块挂 `horizon:kinetic` 能力。
+///
+/// 节点是固定的（只随 `axis` 变），所以每个方块用 `FixedKineticHandler` 即可；
+/// 以后做离合/变速箱这类“运行时会变”的方块再换自定义 `KineticHandler`。
+pub fn register(r: &mut dyn Registrar) {
+    let shaft: BlockKey = r.block_key(SHAFT);
+    let cog: BlockKey = r.block_key(COGWHEEL);
+    let large_cog: BlockKey = r.block_key(LARGE_COGWHEEL);
+    let motor: BlockKey = r.block_key(CREATIVE_MOTOR);
+    let crank: BlockKey = r.block_key(HAND_CRANK);
+
+    r.block_capability(&KINETIC, &shaft, |host, _side, state, _be| {
+        let axis = axis_of(host, state);
+        Some(fixed(KineticNode::shaft(axis)))
+    });
+    r.block_capability(&KINETIC, &cog, |host, _side, state, _be| {
+        let axis = axis_of(host, state);
+        Some(fixed(KineticNode::cog(axis)))
+    });
+    r.block_capability(&KINETIC, &large_cog, |host, _side, state, _be| {
+        let axis = axis_of(host, state);
+        Some(fixed(
+            KineticNode::cog(axis).with_speed_factor(LARGE_COG_FACTOR),
+        ))
+    });
+    r.block_capability(&KINETIC, &motor, |host, _side, state, _be| {
+        let axis = axis_of(host, state);
+        Some(fixed(
+            KineticNode::shaft(axis).generating(CREATIVE_MOTOR_RPM, CREATIVE_MOTOR_CAPACITY),
+        ))
+    });
+    r.block_capability(&KINETIC, &crank, |host, _side, state, _be| {
+        let axis = axis_of(host, state);
+        Some(fixed(
+            KineticNode::shaft(axis).generating(HAND_CRANK_RPM, HAND_CRANK_CAPACITY),
+        ))
+    });
+}
+
+fn fixed(node: KineticNode) -> Box<dyn KineticHandler> {
+    Box::new(FixedKineticHandler::new(node))
 }
