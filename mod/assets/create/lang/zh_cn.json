@@ -38,5 +38,8 @@
   "item.create.zinc_nugget": "锌粒",
   "item.create.brass_ingot": "黄铜锭",
   "item.create.brass_nugget": "黄铜粒",
-  "item.create.brass_sheet": "黄铜板"
+  "item.create.brass_sheet": "黄铜板",
+  "block.create.mechanical_plough": "机械犁",
+  "block.create.mechanical_harvester": "机械收割机",
+  "block.create.large_water_wheel": "大水车"
 }
