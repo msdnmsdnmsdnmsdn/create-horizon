@@ -1,6 +1,6 @@
 # 测试指南（自测用）
 
-> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（21 个方块 / 19 个物品 / 146 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
+> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（24 个方块 / 19 个物品 / 149 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
 
 ## 一、拿构建产物（.hmod）
 
@@ -9,7 +9,7 @@
 3. 页面底部 **Artifacts** 里下载 `create-horizon-hmod`（zip，里面是一个 `.hmod` 文件）。
 4. 把 `.hmod` 放进 Horizon 的模组目录（和 Horizon 其它 mod 一样加载），开一个世界。
 
-## 二、方块清单与测试点（21 个）
+## 二、方块清单与测试点（24 个）
 
 > 所有方块/物品目前都用原版模板材质占位（`README.md` 有说明），外形不对是预期现象。
 
@@ -22,6 +22,7 @@
 | `create:creative_motor` | oak_log | 产 64 RPM、应力容量 1e9（等价无限） |
 | `create:hand_crank` | oak_log | 空手右键输出 32 RPM / 8 应力，持续 60 tick（3 秒） |
 | `create:water_wheel` | oak_log | 水平四面任一格贴着水（或岩浆）就输出 8 RPM / 32 SU，否则不产能 |
+| `create:large_water_wheel` | oak_log | 简化成单格；贴水/岩浆时输出 4 RPM / 512 SU，否则不产能 |
 | `create:clutch` | oak_log | 默认接合；红石信号（拉杆/红石块贴着）通电即断开，也可空手右键手动切换 |
 
 ### P2 加工机（加工逻辑在各自的 `mod/src/*.rs`）
@@ -36,6 +37,8 @@
 | `create:encased_fan` | carved_pumpkin（facing） | 消耗 8 SU/RPM；有转速时把 `facing` 正前方 3 格内的实体（含掉落物）沿朝向推走，转速越高推得越快 |
 | `create:weighted_ejector` | carved_pumpkin（facing） | 消耗 8 SU/RPM；单槽容器（漏斗/滑槽可喂），有转速时把槽里的整叠物品沿 `facing` 前方抛出（水平 0.55–0.80、向上 0.45 格/tick） |
 | `create:crushing_wheel` | oak_log（axis） | 消耗 8 SU/RPM；有转速时粉碎 `axis` 两侧邻格（1×1×1）里的掉落物实体，按 `create:crushing` 配方消耗 1 个输入并按 `chance` 掷产物（原版矿石、粗矿、砾石、羊毛等） |
+| `create:mechanical_plough` | carved_pumpkin（facing） | 消耗 8 SU/RPM；有转速时每 20 tick 破坏 `facing` 正前方「左/中/右」三列里所有非空气方块并掉落 |
+| `create:mechanical_harvester` | carved_pumpkin（facing） | 消耗 8 SU/RPM；有转速时每 20 tick 收割 `facing` 正前方三列里的作物（小麦/胡萝卜/马铃薯/甜菜根/下界疣/瓜茎/甜浆果/火把花/瓶子草/可可豆），不判断是否成熟 |
 
 ### P3 物流
 | 方块 | 模板 | 行为 / 怎么测 |
@@ -52,8 +55,8 @@
 
 粉碎/洗矿/黄铜链新增 11 个：`create:crushed_raw_iron`、`create:crushed_raw_gold`、`create:crushed_raw_copper`、`create:crushed_raw_zinc`、`create:experience_nugget`、`create:raw_zinc`、`create:zinc_ingot`、`create:zinc_nugget`、`create:brass_ingot`、`create:brass_nugget`、`create:brass_sheet`
 
-## 四、配方（146 条，全在 `mod/data/create/recipe/`）
-- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳、螺旋桨、鼓风机、动力弹射器、安山隧道、安山漏斗、铜机壳（17 条照抄原版或仅做材料替换，`c:` tag 换成具体原版物品；黄铜漏斗配方为简化版：安山漏斗 + 金板 → 黄铜漏斗）；新增粉碎轮简化配方（4 安山合金 + 2 传动杆 + 安山机壳 → 2 个，原版是机械合成）
+## 四、配方（149 条，全在 `mod/data/create/recipe/`）
+- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳、螺旋桨、鼓风机、动力弹射器、安山隧道、安山漏斗、铜机壳（17 条照抄原版或仅做材料替换，`c:` tag 换成具体原版物品；黄铜漏斗配方为简化版：安山漏斗 + 金板 → 黄铜漏斗）；新增粉碎轮简化配方（4 安山合金 + 2 传动杆 + 安山机壳 → 2 个，原版是机械合成）；另加机械犁/机械收割机（`c:plates/iron` 换成 `create:iron_sheet`）与大水车（7 木板 + 水车）
 - `pressing/`：铁板、金板、铜板/铜锭、甘蔗→纸、草方块→土径、黄铜锭→黄铜板（6 条）
 - `milling/`：原版 47 条
 - `mixing/`：安山岩 + 铁粒 → 安山合金；铜锭 + 锌锭 → 2 黄铜锭；安山岩 + 锌粒 → 安山合金（3 条；含流体的搅拌配方未导入）
