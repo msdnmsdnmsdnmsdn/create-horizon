@@ -22,8 +22,8 @@ use std::collections::HashSet;
 
 use mod_api::{
     AttachmentCodec, AttachmentError, AttachmentType, BlockEntityPart, BlockEntityPartState,
-    BlockEntityTickEvent, BlockKey, BlockMeta, BlockPart, Compound, Host, Identifier, ItemKey,
-    ItemStack, ModContainer, Registrar, ServerHost, Tag, kinetic_speed_at,
+    BlockEntityTickEvent, BlockKey, BlockMetadata, BlockPart, Compound, Host, HostBlockStates,
+    Identifier, ItemKey, ItemStack, ModContainer, Registrar, ServerHost, Tag, kinetic_speed_at,
 };
 
 /// 混合配方类型 id（也是原始 JSON 序列化器 id）。
@@ -326,8 +326,8 @@ impl BlockEntityPart for BasinPart {
 
         // 上方一格必须是机械搅拌器，并且它所在动力网络转速非 0
         let above = [pos[0], pos[1] + 1, pos[2]];
-        let mixer_above = host
-            .level_block_state(level, above)
+        let mixer_above = level
+            .block_state(host, above)
             .and_then(|state| {
                 host.block_states()
                     .name(state.block())
