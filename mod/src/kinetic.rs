@@ -47,6 +47,8 @@ pub const DEPOT: &str = "create:depot";
 pub const BASIN: &str = "create:basin";
 /// 机械搅拌器（P2：给下方工作盆提供动力）。
 pub const MECHANICAL_MIXER: &str = "create:mechanical_mixer";
+/// 滑槽（P3：单槽容器，逻辑见 `chute.rs`）。
+pub const CHUTE: &str = "create:chute";
 
 /// 创造马达输出转速（RPM）。
 pub const CREATIVE_MOTOR_RPM: f32 = 64.0;
@@ -69,7 +71,7 @@ pub const MIXER_IMPACT: f32 = 8.0;
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 10] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 11] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -81,6 +83,7 @@ pub const DECLARED_BLOCKS: [(&str, &str); 10] = [
     // 置物台 / 工作盆不需要轴向状态，直接用普通方块模板
     (DEPOT, "minecraft:stone"),
     (BASIN, "minecraft:stone"),
+    (CHUTE, "minecraft:stone"),
 ];
 
 /// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。

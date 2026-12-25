@@ -13,5 +13,6 @@
   "block.create.depot": "置物台",
   "item.create.copper_sheet": "铜板",
   "block.create.basin": "工作盆",
-  "block.create.mechanical_mixer": "机械搅拌器"
+  "block.create.mechanical_mixer": "机械搅拌器",
+  "block.create.chute": "滑槽"
 }

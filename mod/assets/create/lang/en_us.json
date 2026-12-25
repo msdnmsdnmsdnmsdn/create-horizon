@@ -13,5 +13,6 @@
   "block.create.depot": "Depot",
   "item.create.copper_sheet": "Copper Sheet",
   "block.create.basin": "Basin",
-  "block.create.mechanical_mixer": "Mechanical Mixer"
+  "block.create.mechanical_mixer": "Mechanical Mixer",
+  "block.create.chute": "Chute"
 }

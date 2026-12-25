@@ -4,7 +4,7 @@
 //! P0 内容搬运 → P1 动力核心 → P2 加工机 → P3 物流 → P4 动态结构 → P5 列车/红石/装备 → P6 Ponder。
 //!
 //! 当前已接入：
-//! - `Hooks::blocks`：用代码声明 10 个方块（传动杆、小/大齿轮、创造马达、手摇曲柄、压印机、研磨机、搅拌器 + 置物台、工作盆）；
+//! - `Hooks::blocks`：用代码声明 11 个方块（传动杆、小/大齿轮、创造马达、手摇曲柄、压印机、研磨机、搅拌器 + 置物台、工作盆、滑槽）；
 //! - `Hooks::items`：声明物品 `create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`；
 //! - `Hooks::register`：给动力方块挂 `horizon:kinetic` 能力（复用 Horizon 内置转速网络），
 //!   注册自定义配方类型 `create:pressing`（`data/create/recipe/pressing/*.json`），
@@ -12,7 +12,8 @@
 //!   给机械压印机挂容器（2 槽）+ `MechanicalPressPart`（进度状态 + tick 按配方压印）；
 //!   注册自定义配方类型 `create:milling`（`data/create/recipe/milling/*.json`），
 //!   给研磨机挂容器（2 槽）+ `MillstonePart`（进度/周期状态 + tick 按配方研磨、处理概率产物）；
-//!   给置物台 `create:depot` 挂单槽容器（`logistics.rs`，P3 第一件）；
+//!   给置物台 `create:depot` 挂单槽容器（`logistics.rs`，P3 第一件）；滑槽 `create:chute` 单槽容器 +
+//!   下方是空气时弹出物品（`chute.rs`）；
 //!   注册 `create:mixing` 配方类型，给工作盆 `create:basin` 挂 18 槽容器（9 输入 + 9 输出）+
 //!   `BasinPart`（上方有转动的机械搅拌器时按配方混合、处理概率结果，`mixing.rs`）。
 //!
@@ -22,6 +23,7 @@
 
 use mod_api::{self, BlocksEvent, Hooks, Item, ItemsEvent, RegistrationContext, Registrar};
 
+mod chute;
 mod contraptions;
 mod crank;
 mod kinetic;
@@ -64,5 +66,6 @@ impl Hooks for Mod {
         milling::register(r);
         mixing::register(r);
         logistics::register(r);
+        chute::register(r);
     }
 }
