@@ -38,5 +38,8 @@
   "item.create.zinc_nugget": "Zinc Nugget",
   "item.create.brass_ingot": "Brass Ingot",
   "item.create.brass_nugget": "Brass Nugget",
-  "item.create.brass_sheet": "Brass Sheet"
+  "item.create.brass_sheet": "Brass Sheet",
+  "block.create.mechanical_plough": "Mechanical Plough",
+  "block.create.mechanical_harvester": "Mechanical Harvester",
+  "block.create.large_water_wheel": "Large Water Wheel"
 }
