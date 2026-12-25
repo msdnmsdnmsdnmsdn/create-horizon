@@ -39,6 +39,7 @@ mod ponder;
 mod saw;
 mod processing;
 mod stress;
+mod tunnel;
 
 #[derive(Default)]
 struct Mod;
@@ -81,5 +82,6 @@ impl Hooks for Mod {
         funnel::register(r);
         fan::register(r);
         ejector::register(r);
+        tunnel::register(r);
     }
 }

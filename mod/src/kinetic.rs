@@ -103,7 +103,7 @@ pub const EJECTOR_IMPACT: f32 = 8.0;
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 18] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 19] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -125,6 +125,8 @@ pub const DECLARED_BLOCKS: [(&str, &str); 18] = [
     // 鼓风机只要水平朝向 facing，跟钻头/锯一样用 carved_pumpkin 模板
     (ENCASED_FAN, "minecraft:carved_pumpkin"),
     (WEIGHTED_EJECTOR, "minecraft:carved_pumpkin"),
+    // 安山隧道：不接动力，只要水平 facing 属性（逻辑见 tunnel.rs）
+    ("create:andesite_tunnel", "minecraft:carved_pumpkin"),
 ];
 
 /// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。

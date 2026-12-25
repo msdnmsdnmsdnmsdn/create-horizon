@@ -372,3 +372,56 @@ fn dependency_cycle_still_reported_as_cycle() {
     let errs = horizon_loader::resolve(&[x, y], None, &Default::default()).unwrap_err();
     assert!(matches!(errs[0], GraphError::Cycle { .. }), "errs: {errs:?}");
 }
+
+#[test]
+fn provides_satisfies_dependency_and_respects_version() {
+    let base = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"base-mod","version":"1.3.0","provides":["create-api"]}"#,
+    )
+    .unwrap();
+    let user = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"addon","version":"1.0.0","depends":{"create-api":"^1.0.0"}}"#,
+    )
+    .unwrap();
+    let plan = horizon_loader::resolve(&[user, base], None, &Default::default()).unwrap();
+    assert_eq!(plan.order, vec!["base-mod", "addon"]);
+
+    // 版本不满足 -> VersionMismatch（版本按提供方模组的版本算）
+    let old = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"old-mod","version":"0.9.0","provides":["create-api"]}"#,
+    )
+    .unwrap();
+    let user = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"addon","version":"1.0.0","depends":{"create-api":"^1.0.0"}}"#,
+    )
+    .unwrap();
+    let errs = horizon_loader::resolve(&[old, user], None, &Default::default()).unwrap_err();
+    assert!(matches!(errs[0], GraphError::VersionMismatch { .. }), "errs: {errs:?}");
+
+    // 非法 provides / provides 自己的 id 在清单校验阶段就拒绝
+    assert!(Manifest::parse(r#"{"schemaVersion":1,"id":"ok","version":"1.0.0","provides":["Bad"]}"#).is_err());
+    assert!(Manifest::parse(r#"{"schemaVersion":1,"id":"ok","version":"1.0.0","provides":["ok"]}"#).is_err());
+}
+
+#[test]
+fn duplicate_provides_are_rejected() {
+    let a = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"aaa","version":"1.0.0","provides":["create-api"]}"#,
+    )
+    .unwrap();
+    let b = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"bbb","version":"1.0.0","provides":["create-api"]}"#,
+    )
+    .unwrap();
+    let errs = horizon_loader::resolve(&[a, b], None, &Default::default()).unwrap_err();
+    assert!(matches!(errs[0], GraphError::DuplicateProvides { .. }), "errs: {errs:?}");
+
+    // provides 占了别的模组的真实 id 也算冲突
+    let real = Manifest::parse(r#"{"schemaVersion":1,"id":"create-api","version":"1.0.0"}"#).unwrap();
+    let thief = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"thief","version":"1.0.0","provides":["create-api"]}"#,
+    )
+    .unwrap();
+    let errs = horizon_loader::resolve(&[real, thief], None, &Default::default()).unwrap_err();
+    assert!(matches!(errs[0], GraphError::DuplicateProvides { .. }), "errs: {errs:?}");
+}

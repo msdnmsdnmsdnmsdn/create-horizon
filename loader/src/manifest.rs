@@ -49,6 +49,10 @@ pub struct Manifest {
     /// 可选依赖：在就会按范围要求，不在也不报错
     #[serde(default)]
     pub recommends: BTreeMap<String, String>,
+    /// 虚拟模组 id（对应 Fabric 的 `provides`）：别的模组可以 `depends` 这些 id，
+    /// 版本按本模组的 `version` 算。例如 `create-addon` 可以声明 `"provides": ["create-api"]`。
+    #[serde(default)]
+    pub provides: Vec<String>,
     /// 不兼容方：`{"other-mod": "*"}` 或范围
     #[serde(default)]
     pub breaks: BTreeMap<String, String>,
@@ -124,6 +128,15 @@ impl Manifest {
         if let Some(env) = &self.environment {
             if !matches!(env.as_str(), "*" | "client" | "server") {
                 return Err(ManifestError::InvalidEnv(env.clone()));
+            }
+        }
+        for provided in &self.provides {
+            validate_mod_id(provided).map_err(ManifestError::InvalidId)?;
+            if provided == &self.id {
+                return Err(ManifestError::InvalidId(format!(
+                    "{}: provides its own id",
+                    self.id
+                )));
             }
         }
         Ok(())

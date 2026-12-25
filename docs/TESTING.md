@@ -1,6 +1,6 @@
 # 测试指南（自测用）
 
-> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（18 个方块 / 7 个物品 / 68 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
+> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（19 个方块 / 7 个物品 / 69 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
 
 ## 一、拿构建产物（.hmod）
 
@@ -9,7 +9,7 @@
 3. 页面底部 **Artifacts** 里下载 `create-horizon-hmod`（zip，里面是一个 `.hmod` 文件）。
 4. 把 `.hmod` 放进 Horizon 的模组目录（和 Horizon 其它 mod 一样加载），开一个世界。
 
-## 二、方块清单与测试点（18 个）
+## 二、方块清单与测试点（19 个）
 
 > 所有方块/物品目前都用原版模板材质占位（`README.md` 有说明），外形不对是预期现象。
 
@@ -42,13 +42,14 @@
 | `create:depot` | stone | 单槽容器（`ITEMS` 能力，六个面都可存取） |
 | `create:chute` | stone | 单槽容器；下方是容器（箱子/熔炉/置物台/工作盆等）就把物品送进去，下方是空气则弹出；红石信号锁住 |
 | `create:funnel` | stone | 单槽容器；槽空时从上方容器抽一组，槽有物品时送进下方容器或向下掉出；红石信号停用 |
+| `create:andesite_tunnel` | carved_pumpkin（facing） | 不带槽：每 tick 把**背后**容器里的物品搬进 `facing` **前方**的容器（最多 8 个/tick）；红石通电反向 |
 
 ## 三、物品（7 个，均在 `Hooks::items` 用原版物品做模板）
 
 `create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`、`create:propeller`
 
-## 四、配方（68 条，全在 `mod/data/create/recipe/`）
-- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳、螺旋桨、鼓风机、动力弹射器（15 条，按 Create 原版改 `c:` tag 为具体原版物品；漏斗配方为简化版）
+## 四、配方（69 条，全在 `mod/data/create/recipe/`）
+- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳、螺旋桨、鼓风机、动力弹射器、安山隧道（16 条，按 Create 原版改 `c:` tag 为具体原版物品；漏斗配方为简化版）
 - `pressing/`：铁板、金板、铜板/铜锭、甘蔗→纸、草方块→土径（5 条）
 - `milling/`：原版 47 条
 - `mixing/`：安山岩 + 铁粒 → 安山合金（1 条；含流体的搅拌配方未导入）

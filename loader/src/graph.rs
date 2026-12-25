@@ -14,6 +14,8 @@ pub enum GraphError {
     BreakViolation { mod_id: String, other: String, requirement: String, found: String },
     /// `loadAfter` / `loadBefore` 互相矛盾形成的环（依赖本身无环）。
     OrderConflict { chain: Vec<String> },
+    /// 两个模组声明提供了同一个虚拟 id（或在 `provides` 里占了别的模组的真实 id）。
+    DuplicateProvides { id: String, first: String, second: String },
 }
 
 impl std::fmt::Display for GraphError {
@@ -41,6 +43,9 @@ impl std::fmt::Display for GraphError {
             GraphError::OrderConflict { chain } => {
                 write!(f, "conflicting load order constraints: {}", chain.join(" -> "))
             }
+            GraphError::DuplicateProvides { id, first, second } => write!(
+                f, "virtual mod id '{id}' is provided by both {first} and {second}"
+            ),
         }
     }
 }
@@ -81,6 +86,35 @@ pub fn resolve(
         return Err(errors);
     }
 
+    // 1.5 虚拟模组 id（`provides`）：dep -> 提供它的模组；不能和真实 id 或其他提供方撞车
+    let mut providers: BTreeMap<String, &Manifest> = BTreeMap::new();
+    for m in mods {
+        for provided in &m.provides {
+            if let Some(real) = by_id.get(provided) {
+                errors.push(GraphError::DuplicateProvides {
+                    id: provided.clone(),
+                    first: real.id.clone(),
+                    second: m.id.clone(),
+                });
+                continue;
+            }
+            if let Some(prev) = providers.get(provided) {
+                errors.push(GraphError::DuplicateProvides {
+                    id: provided.clone(),
+                    first: prev.id.clone(),
+                    second: m.id.clone(),
+                });
+                continue;
+            }
+            providers.insert(provided.clone(), m);
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    // 依赖/可选依赖/不兼容检查里，先找真实 id，再找 provides 的虚拟 id
+    let lookup = |id: &str| -> Option<&&Manifest> { by_id.get(id).or_else(|| providers.get(id)) };
+
     // 2. 每个模组的依赖检查
     for m in mods {
         for (dep, req_text) in &m.depends {
@@ -109,7 +143,7 @@ pub fn resolve(
                 }
                 continue;
             }
-            match by_id.get(dep) {
+            match lookup(dep) {
                 None => errors.push(GraphError::MissingDependency {
                     mod_id: m.id.clone(),
                     dep: dep.clone(),
@@ -131,7 +165,7 @@ pub fn resolve(
                 warnings.push(format!("{}: invalid recommend requirement for {dep}: {req_text}", m.id));
                 continue;
             };
-            match by_id.get(dep) {
+            match lookup(dep) {
                 None if dep != ENGINE_ID => {
                     warnings.push(format!("{}: optional dependency '{dep}' is not installed", m.id))
                 }
@@ -152,7 +186,7 @@ pub fn resolve(
                 });
                 continue;
             };
-            if let Some(found) = by_id.get(other) {
+            if let Some(found) = lookup(other) {
                 if req.matches(&found.semver()) {
                     errors.push(GraphError::BreakViolation {
                         mod_id: m.id.clone(),
@@ -180,8 +214,8 @@ pub fn resolve(
             if other == ENGINE_ID {
                 continue;
             }
-            if by_id.contains_key(other) {
-                order_edges.push((other.as_str(), m.id.as_str()));
+            if let Some(target) = lookup(other) {
+                order_edges.push((target.id.as_str(), m.id.as_str()));
             } else {
                 warnings.push(format!("{}: loadAfter references uninstalled mod '{other}' (ignored)", m.id));
             }
@@ -194,8 +228,8 @@ pub fn resolve(
             if other == ENGINE_ID {
                 continue;
             }
-            if by_id.contains_key(other) {
-                order_edges.push((m.id.as_str(), other.as_str()));
+            if let Some(target) = lookup(other) {
+                order_edges.push((m.id.as_str(), target.id.as_str()));
             } else {
                 warnings.push(format!("{}: loadBefore references uninstalled mod '{other}' (ignored)", m.id));
             }
@@ -206,18 +240,22 @@ pub fn resolve(
     }
 
     // 4. 拓扑排序（Kahn），就绪集合按字母序保证确定性；边 = 依赖边 + 顺序约束边
+    //    依赖 id 先经 lookup 解析成提供方的真实模组 id（provides 的虚拟 id 也一样）。
+    let dep_targets = |m: &Manifest| -> BTreeSet<&str> {
+        m.depends
+            .keys()
+            .filter(|dep| dep.as_str() != ENGINE_ID)
+            .filter_map(|dep| lookup(dep).map(|found| found.id.as_str()))
+            .collect()
+    };
     let mut indegree: BTreeMap<&str, usize> = BTreeMap::new();
     let mut dependents: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for m in mods {
-        let mut count = 0;
-        for dep in m.depends.keys() {
-            if dep == ENGINE_ID {
-                continue;
-            }
-            count += 1;
-            dependents.entry(dep.as_str()).or_default().insert(m.id.as_str());
+        let targets = dep_targets(m);
+        for target in &targets {
+            dependents.entry(*target).or_default().insert(m.id.as_str());
         }
-        indegree.insert(m.id.as_str(), count);
+        indegree.insert(m.id.as_str(), targets.len());
     }
     for (before, after) in &order_edges {
         if dependents.entry(*before).or_default().insert(*after) {
@@ -274,9 +312,10 @@ pub fn resolve(
             let mut deg: BTreeMap<&str, usize> = BTreeMap::new();
             let mut won: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
             for m in mods {
-                deg.insert(m.id.as_str(), m.depends.keys().filter(|d| d.as_str() != ENGINE_ID).count());
-                for dep in m.depends.keys().filter(|d| d.as_str() != ENGINE_ID) {
-                    won.entry(dep.as_str()).or_default().insert(m.id.as_str());
+                let targets = dep_targets(m);
+                deg.insert(m.id.as_str(), targets.len());
+                for target in &targets {
+                    won.entry(*target).or_default().insert(m.id.as_str());
                 }
             }
             let mut ready: BTreeSet<&str> =
