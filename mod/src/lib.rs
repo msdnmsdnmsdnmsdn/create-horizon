@@ -24,6 +24,7 @@
 use mod_api::{self, BlocksEvent, Hooks, Item, ItemsEvent, RegistrationContext, Registrar};
 
 mod chute;
+mod clutch;
 mod contraptions;
 mod drill;
 mod crank;
@@ -72,5 +73,6 @@ impl Hooks for Mod {
         chute::register(r);
         drill::register(r);
         saw::register(r);
+        clutch::register(r);
     }
 }

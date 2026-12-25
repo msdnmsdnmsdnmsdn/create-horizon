@@ -22,6 +22,7 @@
 //! | `create:mechanical_mixer` | `shaft(axis).consuming(8)` | 机械搅拌器：消耗 8 SU/RPM，放在工作盆上方时驱动 `mixing.rs` 的 `create:mixing` 配方 |
 //! | `create:mechanical_drill` | `shaft(axis).consuming(8)` | 机械钻头：消耗 8 SU/RPM，按 `facing` 破坏并掉落正前方方块（`drill.rs`，模板 `carved_pumpkin`） |
 //! | `create:mechanical_saw` | `shaft(axis).consuming(8)` | 机械锯：消耗 8 SU/RPM，按 `facing` 对正前方一格内的实体造成伤害（`saw.rs`，模板 `carved_pumpkin`） |
+//! | `create:clutch` | 接合 `shaft(axis)` / 断开 `None` | 离合器：空手右键切换（`clutch.rs`），断开时切断两端网络 |
 //!
 //! 待做（下一步）：
 //! - 大齿轮占 2×2 格（需要多方块/形状与碰撞）；
@@ -55,6 +56,8 @@ pub const CHUTE: &str = "create:chute";
 pub const MECHANICAL_DRILL: &str = "create:mechanical_drill";
 /// 机械锯（P2 第五台加工机，逻辑见 `saw.rs`）。
 pub const MECHANICAL_SAW: &str = "create:mechanical_saw";
+/// 离合器（P1 传动件，手点切换接合/断开，逻辑见 `clutch.rs`）。
+pub const CLUTCH: &str = "create:clutch";
 
 /// 创造马达输出转速（RPM）。
 pub const CREATIVE_MOTOR_RPM: f32 = 64.0;
@@ -81,7 +84,7 @@ pub const SAW_IMPACT: f32 = 8.0;
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 13] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 14] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -97,6 +100,7 @@ pub const DECLARED_BLOCKS: [(&str, &str); 13] = [
     // 钻头需要水平朝向 facing 属性，用只有 facing 的原版模板
     (MECHANICAL_DRILL, "minecraft:carved_pumpkin"),
     (MECHANICAL_SAW, "minecraft:carved_pumpkin"),
+    (CLUTCH, "minecraft:oak_log"),
 ];
 
 /// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。
@@ -155,6 +159,7 @@ pub fn register(r: &mut dyn Registrar) {
     let mixer: BlockKey = r.block_key(MECHANICAL_MIXER);
     let drill: BlockKey = r.block_key(MECHANICAL_DRILL);
     let saw: BlockKey = r.block_key(MECHANICAL_SAW);
+    let clutch: BlockKey = r.block_key(CLUTCH);
 
     r.block_capability(&KINETIC, &press, |host, _side, state, _be| {
         let axis = axis_of(host, state);
@@ -175,6 +180,17 @@ pub fn register(r: &mut dyn Registrar) {
     r.block_capability(&KINETIC, &saw, |host, _side, state, _be| {
         let axis = facing_axis(host, state);
         Some(fixed(KineticNode::shaft(axis).consuming(SAW_IMPACT)))
+    });
+    // 离合器：接合时等价于一根传动杆，断开时回答 None（不加入任何网络）
+    r.block_capability(&KINETIC, &clutch, |host, _side, state, be| {
+        let engaged = be
+            .map(|entity| crate::clutch::is_engaged(host, entity))
+            .unwrap_or(false);
+        if !engaged {
+            return None;
+        }
+        let axis = axis_of(host, state);
+        Some(fixed(KineticNode::shaft(axis)))
     });
 
     r.block_capability(&KINETIC, &shaft, |host, _side, state, _be| {
