@@ -47,6 +47,7 @@ static PRESS_PROGRESS: AttachmentType<u32> = AttachmentType {
 pub struct MechanicalPressPart;
 
 // BlockEntityPart 要求先实现 BlockPart；压印机的方块行为暂时都走默认。
+#[mod_api::horizon_part]
 impl BlockPart for MechanicalPressPart {}
 
 impl BlockEntityPartState for MechanicalPressPart {
