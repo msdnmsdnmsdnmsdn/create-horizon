@@ -36,7 +36,7 @@ pub struct CrushingWheelPart;
 impl BlockPart for CrushingWheelPart {}
 
 /// 读方块状态的 `axis` 并映射成轴方向（与 `kinetic.rs` 的映射一致）。
-fn axis_of(host: &dyn Host, state: BlockState) -> Direction {
+fn axis_of(host: &dyn ServerHost, state: BlockState) -> Direction {
     let metadata = host.block_states();
     match state.property(&metadata, "axis") {
         Ok(Some("x")) => Direction::East,
