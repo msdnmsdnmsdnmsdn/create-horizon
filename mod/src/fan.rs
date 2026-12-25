@@ -101,8 +101,13 @@ impl BlockEntityPart for FanPart {
             ];
             level
                 .block_state(host, cell)
-                .and_then(|state| host.block_states().name(state.block()).ok())
-                .is_some_and(|name| name == "minecraft:water" || name == "minecraft:flowing_water")
+                .and_then(|state| {
+                    host.block_states()
+                        .name(state.block())
+                        .ok()
+                        .map(|name| name == "minecraft:water" || name == "minecraft:flowing_water")
+                })
+                .unwrap_or(false)
         });
         if !washing {
             return;
