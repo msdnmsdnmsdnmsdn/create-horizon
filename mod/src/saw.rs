@@ -164,7 +164,7 @@ fn find_recipe(host: &dyn Host, input: ItemKey) -> Option<CutRecipe> {
         } else {
             continue;
         };
-        let Ok(Some(parsed)) = host.recipe_ingredient(&format!(""{id_text}"")) else {
+        let Ok(Some(parsed)) = host.recipe_ingredient(&format!("\"{id_text}\"")) else {
             continue;
         };
         let matched = parsed.items.iter().any(|id| {
