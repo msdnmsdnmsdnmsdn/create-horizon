@@ -10,5 +10,6 @@
   "block.create.millstone": "研磨机",
   "item.create.wheat_flour": "小麦粉",
   "item.create.andesite_alloy": "安山合金",
-  "block.create.depot": "置物台"
+  "block.create.depot": "置物台",
+  "item.create.copper_sheet": "铜板"
 }

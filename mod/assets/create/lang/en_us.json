@@ -10,5 +10,6 @@
   "block.create.millstone": "Millstone",
   "item.create.wheat_flour": "Wheat Flour",
   "item.create.andesite_alloy": "Andesite Alloy",
-  "block.create.depot": "Depot"
+  "block.create.depot": "Depot",
+  "item.create.copper_sheet": "Copper Sheet"
 }
