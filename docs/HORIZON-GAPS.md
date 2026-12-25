@@ -70,3 +70,10 @@
 - `BlockEntityPartState::Data` 必须实现 `mod_api::Wire`：自定义结构体要 `#[derive(mod_api::Wire)]`。
 - 方块右键：`BlockPart::use_without_item(host, &mut UseWithoutItemEvent)` / `use_item_on(host, &mut UseItemOnEvent)`，返回 `Option<InteractionResult>`；`event.click: &BlockClick` 里有 `pos: [i32; 3]`、`dimension`、`hand`、`stack`、`player` 等。
 - `r.block_capability(&KINETIC, &block, |host, side, state, be: Option<BlockEntityRef>| ...)` 的回调每次查询都会执行，可以在这里读 `BlockEntityPartState` 做动态节点（手摇曲柄就这样实现）。
+
+## 五、P3 滑槽踩到的 API 细节（2026-12-26）
+
+- `BlockPart` 没有默认实现（只有 `block_subscribed` 等必需项），空实现必须写 `#[mod_api::horizon_part] impl BlockPart for X {}`，否则报 `E0046 missing block_subscribed`。
+- 读世界方块状态：`LevelRef::block_state(&dyn Host, pos) -> Option<BlockState>`（不是 `host.level_block_state`，那是 `#[access(WorldOnly)]` 内部方法）。
+- 判断空气：`host.block_states().is_air(state) -> Option<bool>`（`HostBlockStates` trait 必须在作用域内）。
+- 弹出掉落物：`LevelRef::pop_resource(&mut dyn ServerHost, pos, ItemStack) -> Result<Option<EntityRef>, StackWriteError>`。
