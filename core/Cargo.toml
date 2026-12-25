@@ -1,0 +1,8 @@
+[package]
+name = "create_horizon_core"
+version = "0.1.0"
+edition = "2021"
+description = "Create 机械动力核心逻辑的纯 Rust 移植（不依赖 Horizon API，可在任何环境 cargo test）"
+license = "MIT"
+
+[dependencies]

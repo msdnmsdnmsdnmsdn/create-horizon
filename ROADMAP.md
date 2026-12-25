@@ -40,6 +40,10 @@
 
 ## P1 · 动力核心（第一个能转的垂直切片）
 
+**进度（2026-12-25）**
+- ✅ 核心算法已移植到 `core/`：`KinematicGraph::propagate`（BFS 转速传播、环/多源冲突停转、应力容量/过载停转）与 `StressBalance`，13 个单测通过。
+- ⬜ 待做：把 `core/` 接进 `mod/` 的 `BlockEntityPart`（需要先从 SDK 摸清方块状态读写与 Part State API）。
+
 **做什么**（建议只做：传动杆 `shaft`、小齿轮 `cogwheel`、大齿轮 `large_cogwheel`、手摇曲柄 `hand_crank`、创造马达）
 1. 用 `BlockEntityPart` + `BlockEntityPartState` 建 `KineticBlockEntity` 等价物：保存 `speed`（RPM，带方向）、`source`、`stress`。
 2. `block_entity_tick` 里做 RotationPropagator：沿轴/齿轮啮合 BFS 传播转速（参考 Create `RotationPropagator`、`KineticNetwork`），带失效重算与上限保护。

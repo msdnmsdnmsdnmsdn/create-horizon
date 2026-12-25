@@ -22,6 +22,8 @@
 create-horizon/
 ├── README.md                 ← 你在这里
 ├── ROADMAP.md                ← 分阶段移植路线（P0–P7）与验收标准
+├── core/                     ← 纯 Rust 核心逻辑（不依赖 Horizon API，可直接 cargo test）
+│   └── src/{kinetic.rs, stress.rs}  ← 转速传播 / 应力（M1 已移植，13 个单测）
 ├── docs/
 │   ├── INVENTORY.md          ← Create 规模自动盘点
 │   ├── PORTING-MAP.md        ← Create 模块 → Horizon API 对照表
