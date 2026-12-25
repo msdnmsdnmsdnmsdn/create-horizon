@@ -35,7 +35,7 @@ create-horizon/
 │   │   ├── lib.rs            ← Hooks：blocks 声明 + register 能力
 │   │   ├── kinetic.rs        ← 已接入内置 horizon:kinetic 网络的 6 个方块（5 动力件 + 压印机应力占位）
 │   │   ├── stress.rs         ← 应力（占位，内置网络已含应力汇总）
-│   │   ├── processing.rs     ← 加工机
+│   │   ├── processing.rs     ← 加工机（已接入：机械压印机 2 槽容器 + 进度 + 铁锭→铁板）
 │   │   ├── logistics.rs      ← 物流
 │   │   ├── contraptions.rs   ← 动态结构（需上游 API）
 │   │   └── ponder.rs         ← 游戏内图解

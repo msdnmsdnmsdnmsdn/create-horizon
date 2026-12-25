@@ -63,6 +63,11 @@
 
 ## P2 · 旋转传动与加工机
 
+**进度（2026-12-25）**
+- ✅ 第一台加工机 **机械压印机**（`mod/src/processing.rs`）：`block_container` 2 槽容器（槽 0 输入铁锭、槽 1 输出铁板，漏斗可进出）；`MechanicalPressPart`（`BlockPart` + `BlockEntityPart` + `BlockEntityPartState<u32>` 进度存档）；`block_entity_tick` 用 `kinetic_speed_at` 判断是否有转速，有动力且槽位满足时 100 tick 消耗 1 铁锭产出 1 铁板（`create:iron_sheet` 在 `Hooks::items` 声明，模型/语言文件已加）。
+- ⚠️ 简化：配方写死铁锭→铁板（未接自定义 recipe type）；无 GUI（`menu: None`）；无动画/音效。
+- ⬜ 待做：接自定义配方类型与 Create 配方数据、GUI 菜单、更多加工机（搅拌、研磨等）。
+
 **做什么**
 - 传动件：gearbox / vertical gearbox、clutch、gearshift、encased chain drive、adjustable chain drive、belt（传送带与滑轮，含物品运输见 P3）、sequenced gearshift、speed controller、rotation speed controller。
 - 加工机（`content/processing`）：mechanical press、basin、mixer、millstone、crushing wheel、saw、deployer、spout、item drain、encased fan（bulk washing/smoking/haunting 可后置）、press/basin 等。
