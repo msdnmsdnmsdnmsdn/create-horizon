@@ -26,5 +26,17 @@
   "block.create.andesite_tunnel": "安山隧道",
   "block.create.andesite_funnel": "安山漏斗",
   "block.create.brass_funnel": "黄铜漏斗",
-  "item.create.copper_casing": "铜机壳"
+  "item.create.copper_casing": "铜机壳",
+  "block.create.crushing_wheel": "粉碎轮",
+  "item.create.crushed_raw_iron": "粉碎铁矿石",
+  "item.create.crushed_raw_gold": "粉碎金矿石",
+  "item.create.crushed_raw_copper": "粉碎铜矿石",
+  "item.create.crushed_raw_zinc": "粉碎锌矿石",
+  "item.create.experience_nugget": "经验粒",
+  "item.create.raw_zinc": "粗锌",
+  "item.create.zinc_ingot": "锌锭",
+  "item.create.zinc_nugget": "锌粒",
+  "item.create.brass_ingot": "黄铜锭",
+  "item.create.brass_nugget": "黄铜粒",
+  "item.create.brass_sheet": "黄铜板"
 }
