@@ -1,0 +1,17 @@
+# create-horizon（Horizon native 模组骨架）
+id = "create_horizon"
+name = "Create for Horizon"
+version = "0.1.0"
+description = "把 Create（机械动力）的动力机械移植到 Horizon —— 路线与骨架阶段"
+authors = ["create-horizon"]
+api = "0.2"
+side = "both"
+# registries: 允许向世界添加方块、物品、状态效果、实体类型
+capabilities = ["registries"]
+# 沿用 Create 的命名空间（content mod 的数据/贴图都用 create:）
+namespaces = ["create"]
+
+# 注意：[native] 段（game / horizon / mixins 三行 pin）故意没有写。
+# 它必须等于你本机 Horizon 实例的 build，由下面的命令自动写入，不要手抄：
+#   cargo horizon-mod new create-horizon --template native   （新建工程时）
+#   cargo horizon-mod update                                  （已存在工程时）

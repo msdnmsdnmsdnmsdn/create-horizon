@@ -1,0 +1,125 @@
+# 移植路线：Create → Horizon（完整机械动力）
+
+> 基准：Create `mc1.21.1/dev` @ `c09e7a3`（2026-12-18）；Horizon 26.4.1 / `mod_api` 0.2（2026-12-25 文档快照）。
+> 原则：**先让一个垂直切片在游戏里转起来**，再按依赖顺序铺开；每阶段都必须有「在 Horizon 里能验收」的标准。
+
+## 总览
+
+| 阶段 | 目标 | Create 主要参照 | 规模（文件/行） | 难度 | 依赖 |
+|---|---|---|---:|---|---|
+| **P0** | 内容搬运：方块/物品/贴图/配方以 content mod 进游戏 | `AllBlocks` `AllItems` `src/generated/resources` `assets/create` | 188 方块 / 60 物品 / 7,189 数据文件 | 中（格式升级是苦力活） | 无 |
+| **P1** | 动力核心：转速/应力/网络传播 | `content/kinetics` 根部（KineticBlockEntity、RotationPropagator） | ~254 文件 / 3.6 万行 | 高 | P0 的方块声明 |
+| **P2** | 旋转传动与加工机 | `content/kinetics` 传动件 + `content/processing` | ~290 文件 | 高 | P1 |
+| **P3** | 物流：传送带、漏斗、滑槽、仓储 | `content/logistics` | 219 文件 / 3.0 万行 | 高 | P1/P2、物品/流体能力 |
+| **P4** | **动态结构（Contraption）**：活塞、轴承、滑轮、升降机 | `content/contraptions` | 185 文件 / 2.7 万行 | 极高，且缺上游 API | P1/P2，见 `docs/HORIZON-GAPS.md` |
+| **P5** | 列车、红石、装备与蓝图 | `content/trains` `content/redstone` `content/equipment` `content/schematics` | ~480 文件 / 6.6 万行 | 极高 | P1–P4 |
+| **P6** | Ponder 图解、工具提示、配方查看接入 | 63 个 ponder 类 + 178 个场景 + `foundation/gui` | — | 高 | 各机制基本稳定后 |
+| **P7** | 联机同步、性能、发布到 Horizon registry | `foundation/networking`、122 个渲染器 | — | 中 | P1–P6 |
+
+> 估算仅作量级参考：Create 是 27.5 万行 Java、114 种方块实体、70 个 Mixin 的体量。单人业余时间做「完整机械动力」是年级工程；多人协作或分叉成「Create-like」子集更现实。
+
+---
+
+## P0 · 内容搬运（content mod）
+
+**做什么**
+1. 用 `tools/stage_content.py` 把 `assets/create`（1,307 贴图、841 模型、方块状态、语言、音效）和 `src/generated/resources/data/create`（7,189 文件：`recipe` `loot_table` `tags` `advancement` `worldgen` 等）搬进 `content-draft/`。
+2. **数据格式升级 1.21.1 → 26.4**：配方/战利品表/标签/进度等逐个过 Horizon 的加载校验（看游戏日志逐条修）。参考 `horizon-port-pack` 处理 26.2→26.3 的思路。
+3. **方块/物品声明**：content mod 的方块不是 Java 注册，而是 `data/create/horizon/block/<id>.json`，每个方块选一个原版模板（`template`）+ 覆盖属性。用 `stage_content.py` 生成的 `BLOCK-TEMPLATE-TODO.csv` 逐行填（如 `andesite_casing` → 模板 `minecraft:iron_block`，`gearbox` → 需 `state_properties` + `shapes`）。
+4. 物品走 `data/create/horizon/item/<id>.json`；模型/贴图沿用资源包格式。
+
+**验收**
+- `cargo horizon-mod check target/horizon-mod/create_horizon.hmod` 通过；Horizon 里 188 个方块都能 `/give`/放置、不掉红字日志；
+- 原版工作台能合成的 Create 配方可合成（机械加工配方留到 P2）。
+
+**风险**
+- Create 的模型大量使用非原版模型类型/`partial_models`、Flywheel 专用模型；这些在 content mod 里只会退化成普通方块，P6 再补。
+- 装饰类/多状态方块（窗、门、梯、梯子类）需要手写 `state_properties`；建议先做「方块能放下」的最小集。
+
+---
+
+## P1 · 动力核心（第一个能转的垂直切片）
+
+**做什么**（建议只做：传动杆 `shaft`、小齿轮 `cogwheel`、大齿轮 `large_cogwheel`、手摇曲柄 `hand_crank`、创造马达）
+1. 用 `BlockEntityPart` + `BlockEntityPartState` 建 `KineticBlockEntity` 等价物：保存 `speed`（RPM，带方向）、`source`、`stress`。
+2. `block_entity_tick` 里做 RotationPropagator：沿轴/齿轮啮合 BFS 传播转速（参考 Create `RotationPropagator`、`KineticNetwork`），带失效重算与上限保护。
+3. `BlockPart` 监听 `block_changed` / 放置移除，维护网络连接；应力超限时停转并回写方块状态。
+4. 视觉先不做旋转动画（P1 验收只看数值，可用命令/日志/工具提示读转速与应力）。
+5. 客户端 HUD/工程师护目镜读数留到 P1.5。
+
+**验收**
+- 手摇曲柄 → 齿轮 → 传动杆链能按 1:2/2:1 比例算出正确 RPM；加应力负载后总应力超限会停转；拆掉中间方块后网络正确重算，无残留状态。
+
+**Horizon 落点**：`BlockEntityPart`、`block_entity_tick`、`block_entity_changed`（见 `docs/modding/src/concepts/parts/block-entity-types.md`）、`BlockPart::block_changed`、`BlockEntityPartState`。
+
+---
+
+## P2 · 旋转传动与加工机
+
+**做什么**
+- 传动件：gearbox / vertical gearbox、clutch、gearshift、encased chain drive、adjustable chain drive、belt（传送带与滑轮，含物品运输见 P3）、sequenced gearshift、speed controller、rotation speed controller。
+- 加工机（`content/processing`）：mechanical press、basin、mixer、millstone、crushing wheel、saw、deployer、spout、item drain、encased fan（bulk washing/smoking/haunting 可后置）、press/basin 等。
+- 配方：注册自定义 recipe type + serializer（`r.register_recipe_type` / `register_crafting_recipe_serializer`，Horizon 文档 `crafting-recipe-kinds.md`），把 `data/create/recipe/` 里对应加工配方升级格式后接上。
+- 物品栏与能力：`ResourceHandler<ItemResource>`（或 `r.block_container`）、`ModFluidTanks`、`ModEnergyBuffer`。
+
+**验收**：压印机消耗动力压出锭/板；搅拌器按配方出料；50 台机器同时运行时 tick 时间不崩（对比基线）。
+
+---
+
+## P3 · 物流
+
+**做什么**
+- 传送带（belt）成链运输与上下料、chute、funnel（含智能漏斗过滤）、depot、weighted ejector、package（打包机/包裹/蛙港）→ 建议把包网 packaging 放到 P3.5。
+- 物品运输统一走 Horizon 的 `ITEMS` capability（`ResourceHandler<ItemResource>` + `Transaction`），保证与漏斗/发射器兼容。
+- 流体：管道、机械泵、流体储罐、流体包（package 的流体变体）。
+- 红石请求器（stock keeper/logistics）放 P5 或独立子阶段。
+
+**验收**：一条传送带把物品从 A 运到 B 并正确入箱；漏斗链与漏斗兼容；存档读档后物品不丢不复制（transactions 语义）。
+
+---
+
+## P4 · 动态结构（Contraption）——最大风险
+
+**做什么**：mechanical piston、mechanical bearing、windmill bearing、clockwork bearing、gantry carriage、elevator pulley、rope pulley、chassis/sticker、contraption entity（方块+方块实体整体移动）、seat、cart assembler。
+
+**现状与阻塞**
+- Horizon **没有**「把一片方块变成实体并移动」的现成 API；官方路线图明确：活塞推实体/生物还没做，「Create 式物理/contraption」被列为 *future native mod* 条目（见 `docs/HORIZON-GAPS.md`）。
+- 可走的线：① 先向 `horizon-rust/horizon` 提 `mod API:` issue（移动结构、碰撞、渲染、交互、存档）；② native mod 用 `native route`（`docs/modding/src/concepts/native-route.md`）直接接游戏内部，但跟 build 强绑定、每次更新都要修，且只适合你信任的发布形态。
+
+**验收（最小切片）**：机械活塞推出 1×1 方块并带回，方块实体（箱子）内容不丢；玩家站在上面能被带着走。
+
+---
+
+## P5 · 列车 / 红石 / 装备 / 蓝图
+
+- **列车**：轨道（曲线/坡道/道岔）、bogey、列车实体与物理、时刻表、信号、车站——依赖 P4 的移动结构能力，建议最后做。
+- **红石**：redstone link、wireless redstone、adjustable repeater、pulse repeater、powered latch、analog lever、nixie tube（显示源/目标用 attachment 存）。
+- **装备**：wrench（旋转/拆除方块）、engineer's goggles、toolbox、extendo grip、blueprint & quill（蓝图＝结构 NBT，`content/schematics` 可参照 Horizon 的结构/模板池能力）。
+- **兼容**：Horizon 自带配方查看器，无需复刻 JEI 接口；第三方兼容（ComputerCraft 等）直接砍掉。
+
+---
+
+## P6 · Ponder 与游戏内文档
+
+- 178 个 `assets/create/ponder` 场景 + 63 个 ponder Java 类。Horizon 有 `screens`、`model-drawing`、`hud-drawing`、`living-scenes` 等客户端绘制能力，但 Ponder 的「自带小世界模拟 + 分镜时间轴 + 3D 渲染 + 文本」是一套完整的 UI 子系统，建议作为独立 crate/模块最后做。
+- 先做低成本的：物品 tooltip 显示应力/转速、工程师护目镜 HUD、配方类型在自带配方查看器里的分类（`recipe-book-categories`）。
+
+---
+
+## P7 · 联机、性能与发布
+
+- 联机：Horizon 服务器与客户端要求模组一致；方块实体数据同步用模组的 data/attachment + `block_entity_data_received`（参考 `docs/modding/src/how-to/client/living-scenes.md`）。
+- 性能：Create 的单格传送带/齿轮是海量方块实体，Horizon 的 `block_entity_submit` 与原生渲染管线是否撑得住要压测；必要时用 native route 做实例化渲染。
+- 发布：`cargo horizon-mod build` → `check` → 提交 Horizon registry；native 模组过安全审查。
+
+---
+
+## 横切工作（每阶段都做）
+
+1. **测试**：`horizon-ctl` + Horizon MCP（`agent-control`）可脚本化进游戏验证；关键纯逻辑（转速传播、应力计算、配方匹配）写 Rust 单测。
+2. **数据升级工具**：把 1.21.1 配方/战利品表批量改成 26.4 格式的脚本（P0 产出，长期复用）。
+3. **上游反馈**：每碰到一个缺口，就按 Horizon 要求提 issue（标题 `mod API: ...`），并在 `docs/HORIZON-GAPS.md` 记录编号与状态。
+
+## 建议的第一个里程碑（给单人开发者）
+
+> **M1「一轴转起来」**：P0 只搬 5 个方块（shaft、cogwheel、large_cogwheel、hand_crank、andesite_casing）+ P1 动力网络。能在 Horizon 里手摇曲柄带动两个齿轮、看到 RPM 数值、超应力停转，就算跑通全链路（声明 → 方块实体 → tick → 网络 → 状态回写 → 存档）。之后每一台机器都是这个模式的复制。

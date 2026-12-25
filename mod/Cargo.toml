@@ -1,0 +1,8 @@
+[package]
+name = "mod-create_horizon"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# 由任意 `cargo horizon-mod` 命令拉取到 .horizon/sdk/；启动器构建原生模组时用自己那份同一 build 的副本。
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
