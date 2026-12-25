@@ -38,6 +38,7 @@ mod mixing;
 mod ponder;
 mod saw;
 mod crushing;
+mod plough;
 mod processing;
 mod stress;
 mod tunnel;
@@ -98,5 +99,6 @@ impl Hooks for Mod {
         ejector::register(r);
         tunnel::register(r);
         crushing::register(r);
+        plough::register(r);
     }
 }
