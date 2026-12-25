@@ -1,0 +1,48 @@
+# horizon-loader —— Fabric / NeoForge 风格的 Horizon 模组加载器
+
+分支 `horizon-loader`。`third_party/horizon` 是指向 [horizon-rust/horizon](https://github.com/horizon-rust/horizon) 的 git 子模块（固定在 `91a7618`，即本仓库 SDK 使用的版本）；
+本 crate 是叠在它上面的加载器原型，**不依赖引擎即可 `cargo test`**，通过 `ModHostBridge` 对接 Horizon。
+
+## 与 Fabric / Forge / NeoForge 的对照
+
+| 概念 | Fabric | NeoForge / Forge | 本加载器 |
+|---|---|---|---|
+| 清单 | `fabric.mod.json` | `neoforge.mods.toml` / `mods.toml` | `horizon.mod.json`（schemaVersion / id / version / entrypoints / depends / recommends / breaks / mixins） |
+| 入口 | `ModInitializer` | `@Mod` 类 + `IModBusEvent` | `HorizonMod` trait（`on_register` / `on_phase`）+ `entrypoints.main` |
+| 依赖与顺序 | 版本范围 + 加载器排序 | `ModSorter` | `version::VersionReq`（`* = > >= < <= ^ ~`、逗号 AND）+ `graph::resolve` 拓扑排序（缺失/版本不符/循环/`breaks` 报错） |
+| 事件总线 | `Event` 接口 | `IModBusEvent` / `EventBus` | `EventBus`（`priority` 大的先、同优先级按注册序、`off` 取消） |
+| 注册表 | `Registry.register` | `DeferredRegister` | `RegistryPlan` 暂存 → `ModHostBridge::apply_registry` 交给宿主 |
+| Mixin | `*.mixins.json` | `@Mixin` | 清单 `mixins` 字段（对应 Horizon 的 `native.mixin` 补丁） |
+
+## 生命周期
+`discover(dir)` 扫描模组目录 → `graph::resolve` 算顺序 → `loader::run` 按顺序对每个模组：
+1. `on_register`（声明方块/物品/配方到暂存表）
+2. 广播 `loader.pre_init` / `loader.init` / `loader.post_init` 事件并回调 `on_phase`
+3. 最后 `host.apply_registry(&plan)` 一次性交给宿主
+
+单个模组失败（入口缺失、注册重名、回调返回 `Err`）会记录到 `LoadReport::failed`，其余模组继续。
+
+## 接入真实 Horizon 的位置（`third_party/horizon`）
+| 本加载器 | Horizon 现有类型 |
+|---|---|
+| `manifest::Manifest` | `horizon_mod_package::Manifest`（`mods/horizon.mod` 清单已有 id/version/native/depends 字段） |
+| `graph::resolve` | `horizon-mod-package/src/dependencies.rs` / `enabled.rs` 的依赖与启用检查 |
+| `HorizonMod` 入口 | `horizon-mod-host/src/loading.rs` 的 `BuiltinMod { entry: fn() -> mod_api::ModEntry }` / `register_builtin` |
+| `RegistryPlan` | `mod_api::Hooks::blocks/items`、`Registrar::block_capability/block_container/register_recipe_type`（见 `mod/src/*.rs`） |
+| `EventBus` | `mod_api` 的 hooks（`block_entity_tick`、`use_without_item` 等就是事件分发入口） |
+| `mixins` | `horizon-mod-host::patches_game` 读的 `native.mixin / bridge / state / loop` |
+| 模组目录 | `horizon_mod_package::mod_list`（`mods.list` 的 enabled/disabled） |
+
+## 用法
+```bash
+# 单元测试（本机离线可跑）
+cargo test --manifest-path loader/Cargo.toml --offline
+
+# CLI 检查一个 mods 目录（打印发现结果、依赖问题与加载顺序）
+cargo run --manifest-path loader/Cargo.toml -- check loader/examples/mods --engine 26.3.0
+```
+
+## 现状 / 没做的
+- 入口目前按 `HashMap<String, Box<dyn HorizonMod>>` 的 catalog 查找，还没有把 `.hmod` 的静态/动态库真正 dlopen 起来（这一步要写进 `horizon-mod-host`，需要完整引擎构建环境）。
+- 还没有 Mixin 字节码/函数替换实现，只解析了清单里的 `mixins` 字段。
+- 版本范围不支持 `||`、预发布通配等完整 npm semver 语法。

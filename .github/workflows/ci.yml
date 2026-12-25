@@ -20,6 +20,23 @@ jobs:
       - name: cargo test (create_horizon_core)
         run: cargo test --manifest-path core/Cargo.toml
 
+  loader-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: cargo test (horizon-loader)
+        run: cargo test --manifest-path loader/Cargo.toml
+
+      - name: horizon-loader CLI check (示例 mods 目录)
+        run: cargo run --manifest-path loader/Cargo.toml -- check loader/examples/mods --engine 26.3.0
+
   check-native-mod:
     runs-on: ubuntu-latest
     timeout-minutes: 60

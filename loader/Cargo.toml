@@ -1,0 +1,18 @@
+[package]
+name = "horizon-loader"
+version = "0.1.0"
+edition = "2021"
+description = "Fabric/NeoForge 风格的 Horizon 模组加载器：发现模组、解析依赖图、lifecycle 事件总线、注册表暂存与桥接"
+license = "MIT"
+
+[lib]
+name = "horizon_loader"
+path = "src/lib.rs"
+
+[[bin]]
+name = "horizon-loader"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

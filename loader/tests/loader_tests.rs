@@ -1,0 +1,217 @@
+use horizon_loader::bridge::{LogLevel, RecordingHost};
+use horizon_loader::events::EventBus;
+use horizon_loader::graph::GraphError;
+use horizon_loader::loader::{discover, run, HorizonMod, ModContext, Phase, PhaseEvent};
+use horizon_loader::manifest::Manifest;
+use horizon_loader::version::Version;
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+
+fn manifest(id: &str, version: &str, depends: &str, breaks: &str) -> Manifest {
+    let text = format!(
+        r#"{{"schemaVersion":1,"id":"{id}","version":"{version}","entrypoints":{{"main":["{id}::Mod"]}},"depends":{depends},"breaks":{breaks}}}"#
+    );
+    Manifest::parse(&text).expect("valid manifest")
+}
+
+fn tmpdir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("horizon-loader-test-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn discovers_nested_and_flat_manifests() {
+    let dir = tmpdir("discover");
+    fs::create_dir_all(dir.join("a")).unwrap();
+    fs::write(
+        dir.join("a/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"alpha","version":"1.0.0"}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("beta.json"),
+        r#"{"schemaVersion":1,"id":"beta","version":"2.0.0"}"#,
+    )
+    .unwrap();
+    fs::write(dir.join("junk.txt"), "ignored").unwrap();
+    let found = discover(&dir).unwrap();
+    let ids: Vec<_> = found.iter().map(|m| m.manifest.id.as_str()).collect();
+    assert_eq!(ids, vec!["alpha", "beta"]);
+}
+
+#[test]
+fn rejects_bad_manifests() {
+    assert!(Manifest::parse(r#"{"schemaVersion":1,"id":"A","version":"1.0.0"}"#).is_err());
+    assert!(Manifest::parse(r#"{"schemaVersion":1,"id":"ok","version":"x.y.z"}"#).is_err());
+    assert!(Manifest::parse(r#"{"schemaVersion":9,"id":"ok","version":"1.0.0"}"#).is_err());
+    assert!(Manifest::parse(r#"{"schemaVersion":1,"id":"ok","version":"1.0.0","environment":"both"}"#).is_err());
+}
+
+#[test]
+fn resolves_load_order_and_engine_version() {
+    let mods = vec![
+        manifest("addon", "1.0.0", r#"{"base":"^1.0.0"}"#, "{}"),
+        manifest("base", "1.2.0", r#"{"horizon":">=26.3.0"}"#, "{}"),
+        manifest("independent", "0.1.0", "{}", "{}"),
+    ];
+    let engine = Version::parse("26.3.0").unwrap();
+    let plan = horizon_loader::resolve(&mods, Some(&engine), &Default::default()).unwrap();
+    let pos = |id: &str| plan.order.iter().position(|x| x == id).unwrap();
+    assert!(pos("base") < pos("addon"));
+    assert_eq!(plan.order.len(), 3);
+
+    let old_engine = Version::parse("26.2.0").unwrap();
+    let errs = horizon_loader::resolve(&mods, Some(&old_engine), &Default::default()).unwrap_err();
+    assert!(errs
+        .iter()
+        .any(|e| matches!(e, GraphError::VersionMismatch { dep, .. } if dep == "horizon")));
+}
+
+#[test]
+fn reports_missing_cycle_and_breaks() {
+    let missing = vec![manifest("moda", "1.0.0", r#"{"ghost":"*"}"#, "{}")];
+    let errs = horizon_loader::resolve(&missing, None, &Default::default()).unwrap_err();
+    assert!(matches!(errs[0], GraphError::MissingDependency { .. }));
+
+    let cycle = vec![
+        manifest("moda", "1.0.0", r#"{"modb":"*"}"#, "{}"),
+        manifest("modb", "1.0.0", r#"{"moda":"*"}"#, "{}"),
+    ];
+    let errs = horizon_loader::resolve(&cycle, None, &Default::default()).unwrap_err();
+    assert!(matches!(errs[0], GraphError::Cycle { .. }));
+
+    let conflict = vec![
+        manifest("moda", "1.0.0", "{}", r#"{"modb":"^1.0.0"}"#),
+        manifest("modb", "1.5.0", "{}", "{}"),
+    ];
+    let errs = horizon_loader::resolve(&conflict, None, &Default::default()).unwrap_err();
+    assert!(matches!(errs[0], GraphError::BreakViolation { .. }));
+}
+
+struct DemoMod {
+    events: std::sync::Mutex<Vec<String>>,
+}
+
+impl HorizonMod for DemoMod {
+    fn on_register(&self, ctx: &mut ModContext<'_>) -> Result<(), String> {
+        ctx.block(&format!("{}:shaft", ctx.mod_id), "minecraft:oak_log")?;
+        ctx.item(&format!("{}:sheet", ctx.mod_id), "minecraft:iron_ingot")?;
+        ctx.recipe("recipe/pressing/sheet.json", r#"{"type":"create:pressing"}"#)?;
+        Ok(())
+    }
+    fn on_phase(&self, phase: Phase, ctx: &mut ModContext<'_>) -> Result<(), String> {
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("{}:{phase:?}", ctx.mod_id));
+        Ok(())
+    }
+}
+
+#[test]
+fn end_to_end_load_with_events_and_registry() {
+    let dir = tmpdir("e2e");
+    fs::create_dir_all(dir.join("base")).unwrap();
+    fs::write(
+        dir.join("base/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"base","version":"1.0.0","entrypoints":{"main":["base::Mod"]}}"#,
+    )
+    .unwrap();
+    fs::create_dir_all(dir.join("addon")).unwrap();
+    fs::write(
+        dir.join("addon/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"addon","version":"1.0.0","entrypoints":{"main":["addon::Mod"]},"depends":{"base":"^1.0.0"}}"#,
+    )
+    .unwrap();
+    let mods = discover(&dir).unwrap();
+    let mut catalog: HashMap<String, Box<dyn HorizonMod>> = HashMap::new();
+    catalog.insert(
+        "base::Mod".into(),
+        Box::new(DemoMod { events: Default::default() }),
+    );
+    catalog.insert(
+        "addon::Mod".into(),
+        Box::new(DemoMod { events: Default::default() }),
+    );
+
+    let bus = EventBus::new();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen_clone = seen.clone();
+    bus.on("loader.init", 10, move |payload: &mut dyn std::any::Any| {
+        if let Some(ev) = payload.downcast_ref::<PhaseEvent>() {
+            seen_clone.lock().unwrap().push(ev.mod_id.clone());
+        }
+    });
+    let mut host = RecordingHost::default();
+    let report = run(None, &mods, &catalog, &mut host, &bus).unwrap();
+
+    assert_eq!(report.order, vec!["base".to_string(), "addon".to_string()]);
+    assert_eq!(report.loaded, vec!["base".to_string(), "addon".to_string()]);
+    assert!(report.failed.is_empty());
+    assert_eq!(report.phases_run, 6);
+    assert_eq!(*seen.lock().unwrap(), vec!["base".to_string(), "addon".to_string()]);
+    assert_eq!(host.blocks.len(), 2);
+    assert!(host.blocks.contains_key("base:shaft"));
+    assert_eq!(host.items.len(), 2);
+    assert_eq!(host.recipes.len(), 2);
+    assert!(host.logs.iter().any(|(l, _)| *l == LogLevel::Info));
+}
+
+#[test]
+fn missing_entrypoint_is_reported_and_others_continue() {
+    let dir = tmpdir("missing-entry");
+    fs::create_dir_all(dir.join("ok")).unwrap();
+    fs::write(
+        dir.join("ok/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"okmod","version":"1.0.0","entrypoints":{"main":["ok::Mod"]}}"#,
+    )
+    .unwrap();
+    fs::create_dir_all(dir.join("bad")).unwrap();
+    fs::write(
+        dir.join("bad/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"badmod","version":"1.0.0","entrypoints":{"main":["bad::Mod"]}}"#,
+    )
+    .unwrap();
+    let mods = discover(&dir).unwrap();
+    let mut catalog: HashMap<String, Box<dyn HorizonMod>> = HashMap::new();
+    catalog.insert("ok::Mod".into(), Box::new(DemoMod { events: Default::default() }));
+    let bus = EventBus::new();
+    let mut host = RecordingHost::default();
+    let report = run(None, &mods, &catalog, &mut host, &bus).unwrap();
+    assert_eq!(report.loaded, vec!["okmod".to_string()]);
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].0, "badmod");
+    assert!(report.failed[0].1.contains("not found in catalog"));
+}
+
+#[test]
+fn event_bus_orders_by_priority_then_registration() {
+    let bus = EventBus::new();
+    let order = std::sync::Arc::new(std::sync::Mutex::new(Vec::<&'static str>::new()));
+    let o1 = order.clone();
+    bus.on("tick", 0, move |_: &mut dyn std::any::Any| o1.lock().unwrap().push("low"));
+    let o2 = order.clone();
+    bus.on("tick", 5, move |_: &mut dyn std::any::Any| o2.lock().unwrap().push("high"));
+    let o3 = order.clone();
+    bus.on("tick", 0, move |_: &mut dyn std::any::Any| o3.lock().unwrap().push("low2"));
+    let mut payload = 1u32;
+    assert_eq!(bus.emit("tick", &mut payload), 3);
+    assert_eq!(*order.lock().unwrap(), vec!["high", "low", "low2"]);
+    assert_eq!(bus.listener_count("tick"), 3);
+}
+
+#[test]
+fn registry_rejects_duplicates_and_bad_ids() {
+    let mut plan = horizon_loader::RegistryPlan::new();
+    assert!(plan.add_block("create:shaft", "minecraft:oak_log").is_ok());
+    assert!(plan.add_block("create:shaft", "minecraft:stone").is_err());
+    assert!(plan.add_block("BadId", "minecraft:stone").is_err());
+    assert!(plan.add_item("create:sheet", "minecraft:iron_ingot").is_ok());
+    assert!(plan.add_recipe("create", "../escape.json", "{}").is_err());
+    assert!(plan.add_recipe("create", "recipe/a.json", "{}").is_ok());
+    assert!(plan.add_recipe("create", "recipe/a.json", "{}").is_err());
+    assert!(plan.add_recipe("other", "recipe/a.json", "{}").is_ok());
+}
