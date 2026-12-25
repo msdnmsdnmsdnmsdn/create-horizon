@@ -62,6 +62,7 @@ impl Hooks for Mod {
             ("create:copper_sheet", "minecraft:copper_ingot"),
             ("create:andesite_casing", "minecraft:oak_planks"),
             ("create:propeller", "minecraft:iron_ingot"),
+            ("create:copper_casing", "minecraft:copper_ingot"),
         ] {
             event.items.push(Item::new(id, template));
         }

@@ -25,5 +25,6 @@
   "block.create.weighted_ejector": "Weighted Ejector",
   "block.create.andesite_tunnel": "Andesite Tunnel",
   "block.create.andesite_funnel": "Andesite Funnel",
-  "block.create.brass_funnel": "Brass Funnel"
+  "block.create.brass_funnel": "Brass Funnel",
+  "item.create.copper_casing": "Copper Casing"
 }

@@ -103,3 +103,54 @@ fn modlist_disable_excludes_mod_from_check() {
         .unwrap();
     assert!(!out.status.success());
 }
+#[test]
+fn config_cli_show_and_set() {
+    let dir = tmpdir("configcli");
+    fs::create_dir_all(dir.join("m")).unwrap();
+    fs::write(
+        dir.join("m/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"mymod","version":"1.0.0"}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("m/mods.list.json"),
+        "not a manifest - ignored",
+    )
+    .unwrap();
+    // 手动写一份配置再 set 嵌套键
+    fs::create_dir_all(dir.join("config")).unwrap();
+    fs::write(dir.join("config/mymod.json"), "{\"speed\": 32}\n").unwrap();
+
+    let out = Command::new(bin())
+        .args(["config", dir.to_str().unwrap(), "set", "mymod", "client.fov", "90"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+
+    let out = Command::new(bin())
+        .args(["config", dir.to_str().unwrap(), "show", "mymod"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(out.status.success());
+    assert!(text.contains("\"speed\": 32"), "stdout: {text}");
+    assert!(text.contains("\"fov\": 90"), "stdout: {text}");
+
+    // 不存在的模组 / 非法 JSON 值都要报错
+    let out = Command::new(bin())
+        .args(["config", dir.to_str().unwrap(), "set", "ghost", "a", "1"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let out = Command::new(bin())
+        .args(["config", dir.to_str().unwrap(), "set", "mymod", "a", "{not json"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+
+    let out = Command::new(bin())
+        .args(["config", dir.to_str().unwrap(), "list"])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("mymod"));
+}

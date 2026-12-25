@@ -489,3 +489,44 @@ fn environment_filters_mods_by_side() {
     assert_eq!(ids(Side::Client), vec!["both-sides", "client-only"]);
     assert_eq!(ids(Side::Server), vec!["both-sides", "server-only"]);
 }
+
+#[test]
+fn config_store_creates_merges_and_persists() {
+    use horizon_loader::config::set_path;
+    use horizon_loader::ConfigStore;
+    use serde_json::json;
+
+    let dir = tmpdir("config");
+    let mut store = ConfigStore::new(&dir);
+    let defaults = json!({"enabled": true, "speed": {"max": 64, "min": 1}});
+    let first = store.load_or_init("create", defaults.clone()).unwrap().clone();
+    assert_eq!(first, defaults);
+    assert!(dir.join("config/create.json").is_file());
+
+    // 玩家改了一个键并删掉一个嵌套键：再加载时保留改动、补齐缺失默认键
+    let edited = json!({"enabled": false, "speed": {"max": 128}});
+    store.set("create", edited).unwrap();
+    let mut store2 = ConfigStore::new(&dir);
+    let merged = store2.load_or_init("create", defaults.clone()).unwrap().clone();
+    assert_eq!(merged, json!({"enabled": false, "speed": {"max": 128, "min": 1}}));
+    // 回写后的文件也是合并结果
+    let on_disk: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("config/create.json")).unwrap()).unwrap();
+    assert_eq!(on_disk, merged);
+
+    // 类型不符时保留玩家值
+    let mut store3 = ConfigStore::new(&dir);
+    store3.set("weird", json!({"speed": "fast"})).unwrap();
+    let merged = store3.load_or_init("weird", json!({"speed": 10})).unwrap().clone();
+    assert_eq!(merged, json!({"speed": "fast"}));
+
+    // 非对象默认值/配置值直接拒绝
+    let mut store4 = ConfigStore::new(&dir);
+    assert!(store4.load_or_init("bad", json!(42)).is_err());
+    assert!(store4.set("bad", json!([1, 2])).is_err());
+
+    // set_path 建嵌套键
+    let mut v = json!({});
+    set_path(&mut v, "a.b.c", json!(3)).unwrap();
+    assert_eq!(v, json!({"a": {"b": {"c": 3}}}));
+}

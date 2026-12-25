@@ -25,5 +25,6 @@
   "block.create.weighted_ejector": "动力弹射器",
   "block.create.andesite_tunnel": "安山隧道",
   "block.create.andesite_funnel": "安山漏斗",
-  "block.create.brass_funnel": "黄铜漏斗"
+  "block.create.brass_funnel": "黄铜漏斗",
+  "item.create.copper_casing": "铜机壳"
 }

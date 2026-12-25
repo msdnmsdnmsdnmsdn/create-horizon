@@ -4,7 +4,8 @@
 //! - `horizon-loader modlist <mods-dir> list`：列出模组与启用/禁用状态。
 //! - `horizon-loader modlist <mods-dir> enable <id>` / `disable <id>`：改写 `mods.list.json`。
 
-use horizon_loader::{discover, resolve, ModList, Side, Version};
+use horizon_loader::config::set_path;
+use horizon_loader::{discover, resolve, ConfigStore, ModList, Side, Version};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -13,6 +14,9 @@ fn usage() -> ExitCode {
     eprintln!("usage: horizon-loader check <mods-dir> [--engine <version>] [--side client|server]");
     eprintln!("       horizon-loader modlist <mods-dir> list");
     eprintln!("       horizon-loader modlist <mods-dir> enable|disable <id>");
+    eprintln!("       horizon-loader config <mods-dir> list");
+    eprintln!("       horizon-loader config <mods-dir> show <id>");
+    eprintln!("       horizon-loader config <mods-dir> set <id> <key[.subkey]> <json-value>");
     ExitCode::from(2)
 }
 
@@ -167,11 +171,105 @@ fn cmd_modlist(args: &[String]) -> ExitCode {
     }
 }
 
+fn cmd_config(args: &[String]) -> ExitCode {
+    let Some(dir) = args.get(1) else {
+        return usage();
+    };
+    let dir = Path::new(dir);
+    let mut store = ConfigStore::new(dir);
+    match args.get(2).map(String::as_str) {
+        Some("list") | None => {
+            let config_dir = store.dir().to_path_buf();
+            let mut names: Vec<String> = Vec::new();
+            if let Ok(entries) = std::fs::read_dir(&config_dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.extension().is_some_and(|e| e == "json") {
+                        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                            names.push(stem.to_string());
+                        }
+                    }
+                }
+            }
+            names.sort();
+            for name in names {
+                println!("{name}");
+            }
+            ExitCode::SUCCESS
+        }
+        Some("show") => {
+            let Some(id) = args.get(3) else {
+                return usage();
+            };
+            match store.load(id) {
+                Ok(Some(value)) => {
+                    println!("{}", serde_json::to_string_pretty(value).unwrap_or_default());
+                    ExitCode::SUCCESS
+                }
+                Ok(None) => {
+                    eprintln!("no config for {id} ({} not found)", store.path_for(id).display());
+                    ExitCode::from(1)
+                }
+                Err(e) => {
+                    eprintln!("config error: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        Some("set") => {
+            let (Some(id), Some(key), Some(raw)) = (args.get(3), args.get(4), args.get(5)) else {
+                return usage();
+            };
+            let mods = match discover(dir) {
+                Ok(m) => m,
+                Err(e) => {
+                    eprintln!("discover error: {e}");
+                    return ExitCode::from(1);
+                }
+            };
+            if !mods.iter().any(|m| &m.manifest.id == id) {
+                eprintln!("no such mod in {}: {id}", dir.display());
+                return ExitCode::from(1);
+            }
+            let value: serde_json::Value = match serde_json::from_str(raw) {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("value is not valid JSON: {e}");
+                    return ExitCode::from(1);
+                }
+            };
+            let mut current = match store.load(id) {
+                Ok(Some(v)) => v.clone(),
+                Ok(None) => serde_json::Value::Object(serde_json::Map::new()),
+                Err(e) => {
+                    eprintln!("config error: {e}");
+                    return ExitCode::from(1);
+                }
+            };
+            if let Err(e) = set_path(&mut current, key, value) {
+                eprintln!("set error: {e}");
+                return ExitCode::from(1);
+            }
+            if let Err(e) = store.set(id, current) {
+                eprintln!("save error: {e}");
+                return ExitCode::from(1);
+            }
+            println!("{id}: {key} updated");
+            ExitCode::SUCCESS
+        }
+        Some(other) => {
+            eprintln!("unknown config command: {other}");
+            usage()
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("check") => cmd_check(&args),
         Some("modlist") => cmd_modlist(&args),
+        Some("config") => cmd_config(&args),
         _ => usage(),
     }
 }

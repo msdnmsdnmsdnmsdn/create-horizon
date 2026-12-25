@@ -44,6 +44,8 @@
 - 虚拟模组 id `provides`（对应 Fabric `provides`）：别的模组可 `depends` 这些 id，版本按提供方模组的 `version` 算；`depends` / `recommends` / `breaks` / `loadAfter` / `loadBefore` 都认虚拟 id；两个模组提供同一个 id（或占了别人的真实 id）报 `DuplicateProvides`
 - 加载顺序约束 `loadAfter` / `loadBefore`（对应 Forge `ordering.after/before`）：在依赖拓扑序之上追加排序边，未安装的目标只给 warning，互相矛盾报 `OrderConflict`（依赖本身的环仍报 `Cycle`）
 
+- 每模组配置 `config::ConfigStore`：`<mods-dir>/config/<mod-id>.json`，`load_or_init(id, defaults)` 生成/补齐默认键（保留玩家改动、类型不符时保留玩家值）、`set`/`save` 落盘；CLI `config <mods-dir> list|show <id>|set <id> <key[.subkey]> <json>`
+
 ## 用法
 ```bash
 # 单元测试（本机离线可跑）
@@ -56,6 +58,10 @@ cargo run --manifest-path loader/Cargo.toml -- check loader/examples/mods --engi
 cargo run --manifest-path loader/Cargo.toml -- modlist loader/examples/mods list
 cargo run --manifest-path loader/Cargo.toml -- modlist loader/examples/mods disable create-addon
 cargo run --manifest-path loader/Cargo.toml -- modlist loader/examples/mods enable create-addon
+
+# 每模组配置：查看/修改 <mods-dir>/config/<id>.json
+cargo run --manifest-path loader/Cargo.toml -- config loader/examples/mods show create
+cargo run --manifest-path loader/Cargo.toml -- config loader/examples/mods set create speed.max 32
 ```
 
 ## 现状 / 没做的

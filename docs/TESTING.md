@@ -1,6 +1,6 @@
 # 测试指南（自测用）
 
-> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（20 个方块 / 7 个物品 / 72 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
+> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（20 个方块 / 8 个物品 / 73 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
 
 ## 一、拿构建产物（.hmod）
 
@@ -45,12 +45,12 @@
 | `create:brass_funnel` | stone | 2 槽（槽 0 缓存、槽 1 过滤样板）；过滤槽放了物品后只抽/只送同物品；其余行为同安山漏斗 |
 | `create:andesite_tunnel` | carved_pumpkin（facing） | 不带槽：每 tick 把**背后**容器里的物品搬进 `facing` **前方**的容器（最多 8 个/tick）；红石通电反向 |
 
-## 三、物品（7 个，均在 `Hooks::items` 用原版物品做模板）
+## 三、物品（8 个，均在 `Hooks::items` 用原版物品做模板）
 
-`create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`、`create:propeller`
+`create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`、`create:propeller`、`create:copper_casing`
 
-## 四、配方（72 条，全在 `mod/data/create/recipe/`）
-- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳、螺旋桨、鼓风机、动力弹射器、安山隧道、安山漏斗（16 条照抄原版，`c:` tag 换成具体原版物品；黄铜漏斗配方为简化版：安山漏斗 + 金板 → 黄铜漏斗）
+## 四、配方（73 条，全在 `mod/data/create/recipe/`）
+- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳、螺旋桨、鼓风机、动力弹射器、安山隧道、安山漏斗、铜机壳（17 条照抄原版或仅做材料替换，`c:` tag 换成具体原版物品；黄铜漏斗配方为简化版：安山漏斗 + 金板 → 黄铜漏斗）
 - `pressing/`：铁板、金板、铜板/铜锭、甘蔗→纸、草方块→土径（5 条）
 - `milling/`：原版 47 条
 - `mixing/`：安山岩 + 铁粒 → 安山合金（1 条；含流体的搅拌配方未导入）

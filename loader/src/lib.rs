@@ -14,6 +14,7 @@
 //! `register_builtin`/`mod_api::ModEntry`、`mod_api::Hooks`）。
 
 pub mod bridge;
+pub mod config;
 pub mod events;
 pub mod graph;
 pub mod loader;
@@ -23,6 +24,7 @@ pub mod registry;
 pub mod version;
 
 pub use bridge::{LogLevel, ModHostBridge, RecordingHost};
+pub use config::ConfigStore;
 pub use events::EventBus;
 pub use graph::{resolve, GraphError, LoadPlan};
 pub use loader::{
