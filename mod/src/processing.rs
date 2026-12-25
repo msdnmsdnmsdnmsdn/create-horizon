@@ -14,8 +14,8 @@
 
 use mod_api::{
     AttachmentCodec, AttachmentError, AttachmentType, BlockEntityPart, BlockEntityPartState,
-    BlockEntityTickEvent, BlockKey, Compound, Host, Identifier, ItemKey, ItemStack, ModContainer,
-    Registrar, ServerHost, Tag, kinetic_speed_at,
+    BlockEntityTickEvent, BlockKey, BlockPart, Compound, Host, Identifier, ItemKey, ItemStack,
+    ModContainer, Registrar, ServerHost, Tag, kinetic_speed_at,
 };
 
 /// 压印一次需要的 tick 数。
@@ -46,6 +46,9 @@ static PRESS_PROGRESS: AttachmentType<u32> = AttachmentType {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MechanicalPressPart;
 
+// BlockEntityPart 要求先实现 BlockPart；压印机的方块行为暂时都走默认。
+impl BlockPart for MechanicalPressPart {}
+
 impl BlockEntityPartState for MechanicalPressPart {
     type Data = u32;
     const DATA: &'static AttachmentType<u32> = &PRESS_PROGRESS;
@@ -58,7 +61,8 @@ impl BlockEntityPart for MechanicalPressPart {
             // 容器还没准备好（或存档里槽位数不对）：本轮不加工
             return;
         }
-        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        // 当前 SDK 里 BlockEntityTickEvent::pos 已经是 [i32; 3]
+        let pos = event.pos;
         let Some(level) = host.level(host.dimension()) else {
             return;
         };
