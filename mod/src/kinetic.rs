@@ -24,6 +24,9 @@
 //! | `create:mechanical_saw` | `shaft(axis).consuming(8)` | 机械锯：消耗 8 SU/RPM，按 `facing` 对正前方一格内的实体造成伤害（`saw.rs`，模板 `carved_pumpkin`） |
 //! | `create:water_wheel` | 贴水 `shaft(axis).generating(8, 32)` / 无水 `shaft(axis)` | 水车：水平四向贴水/岩浆时输出 8 RPM / 32 SU |
 //! | `create:crushing_wheel` | `shaft(axis).consuming(8)` | 粉碎轮：消耗 8 SU/RPM，粉碎轴两侧邻格的掉落物（`crushing.rs`） |
+//! | `create:large_water_wheel` | 贴水 `shaft(axis).generating(4, 512)` / 无水 `shaft(axis)` | 大水车：水平四向贴水/岩浆时输出 4 RPM / 512 SU |
+//! | `create:mechanical_plough` | `shaft(axis).consuming(8)` | 机械犁：有转速时每 20 tick 破坏 `facing` 正前方三列方块（`plough.rs`） |
+//! | `create:mechanical_harvester` | `shaft(axis).consuming(8)` | 机械收割机：有转速时每 20 tick 收 `facing` 正前方三列作物（`plough.rs`） |
 //! | `create:encased_fan` | `shaft(axis).consuming(8)` | 鼓风机：有转速时把正前方 3 格内实体沿 `facing` 推走（`fan.rs`，模板 `carved_pumpkin`） |
 //! | `create:weighted_ejector` | `shaft(axis).consuming(8)` | 动力弹射器：单槽容器，有转速时把槽里物品沿 `facing` 抛出（`ejector.rs`，模板 `carved_pumpkin`） |
 //! | `create:clutch` | 接合 `shaft(axis)` / 断开 `None` | 离合器：红石通电或空手右键断开（`clutch.rs`），断开时切断两端网络 |
@@ -70,6 +73,11 @@ pub const BRASS_FUNNEL: &str = "create:brass_funnel";
 pub const WATER_WHEEL: &str = "create:water_wheel";
 /// 粉碎轮（ROADMAP P2 第六台加工机，逻辑在 `crushing.rs`）。
 pub const CRUSHING_WHEEL: &str = "create:crushing_wheel";
+/// 大水车（水车的 2×2 版本，这里简化成单格）。
+pub const LARGE_WATER_WHEEL: &str = "create:large_water_wheel";
+/// 机械犁 / 机械收割机（逻辑在 `plough.rs`）。
+pub const MECHANICAL_PLOUGH: &str = "create:mechanical_plough";
+pub const MECHANICAL_HARVESTER: &str = "create:mechanical_harvester";
 /// 鼓风机（P1/P2 传动件：转速变成沿朝向的推力，逻辑见 `fan.rs`）。
 pub const ENCASED_FAN: &str = "create:encased_fan";
 /// 动力弹射器（P2 传动件：把槽里的物品沿朝向抛出去，逻辑见 `ejector.rs`）。
@@ -105,12 +113,18 @@ pub const FAN_IMPACT: f32 = 8.0;
 pub const EJECTOR_IMPACT: f32 = 8.0;
 /// 粉碎轮的应力消耗（Create 里粉碎轮是 8 SU / RPM）。
 pub const CRUSHING_IMPACT: f32 = 8.0;
+/// 机械犁 / 机械收割机的应力消耗（Create 里都是 8 SU / RPM）。
+pub const PLOUGH_IMPACT: f32 = 8.0;
+pub const HARVESTER_IMPACT: f32 = 8.0;
+/// 大水车的转速与应力容量（Create 里 4 RPM / 512 SU）。
+pub const LARGE_WATER_WHEEL_RPM: f32 = 4.0;
+pub const LARGE_WATER_WHEEL_CAPACITY: f32 = 512.0;
 
 /// 声明到世界的方块（`Hooks::blocks` 里逐条 `Block::new(id, template)`）。
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 21] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 24] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -137,6 +151,10 @@ pub const DECLARED_BLOCKS: [(&str, &str); 21] = [
     ("create:andesite_tunnel", "minecraft:carved_pumpkin"),
     // 粉碎轮：带 axis 的 oak_log 模板，逻辑见 crushing.rs
     (CRUSHING_WHEEL, "minecraft:oak_log"),
+    // 大水车：oak_log 模板，同水车逻辑；犁/收割机同钻头用 carved_pumpkin 模板
+    (LARGE_WATER_WHEEL, "minecraft:oak_log"),
+    (MECHANICAL_PLOUGH, "minecraft:carved_pumpkin"),
+    (MECHANICAL_HARVESTER, "minecraft:carved_pumpkin"),
 ];
 
 /// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。
@@ -225,6 +243,9 @@ pub fn register(r: &mut dyn Registrar) {
     let fan: BlockKey = r.block_key(ENCASED_FAN);
     let ejector: BlockKey = r.block_key(WEIGHTED_EJECTOR);
     let crushing_wheel: BlockKey = r.block_key(CRUSHING_WHEEL);
+    let large_water_wheel: BlockKey = r.block_key(LARGE_WATER_WHEEL);
+    let plough: BlockKey = r.block_key(MECHANICAL_PLOUGH);
+    let harvester: BlockKey = r.block_key(MECHANICAL_HARVESTER);
 
     r.block_capability(&KINETIC, &press, |host, _side, state, _be| {
         let axis = axis_of(host, state);
@@ -257,6 +278,30 @@ pub fn register(r: &mut dyn Registrar) {
     r.block_capability(&KINETIC, &crushing_wheel, |host, _side, state, _be| {
         let axis = axis_of(host, state);
         Some(fixed(KineticNode::shaft(axis).consuming(CRUSHING_IMPACT)))
+    });
+    r.block_capability(&KINETIC, &plough, |host, _side, state, _be| {
+        let axis = facing_axis(host, state);
+        Some(fixed(KineticNode::shaft(axis).consuming(PLOUGH_IMPACT)))
+    });
+    r.block_capability(&KINETIC, &harvester, |host, _side, state, _be| {
+        let axis = facing_axis(host, state);
+        Some(fixed(KineticNode::shaft(axis).consuming(HARVESTER_IMPACT)))
+    });
+    // 大水车：与普通水车同样贴水判定，但输出 4 RPM / 512 SU（Create 里 2×2 占位，这里简化单格）
+    r.block_capability(&KINETIC, &large_water_wheel, |host, _side, state, be| {
+        let axis = axis_of(host, state);
+        let wet = match (be.and_then(|entity| entity.position(host)), host_level(host)) {
+            (Some(pos), Some(level)) => water_adjacent(host, level, pos),
+            _ => false,
+        };
+        if wet {
+            Some(fixed(
+                KineticNode::shaft(axis)
+                    .generating(LARGE_WATER_WHEEL_RPM, LARGE_WATER_WHEEL_CAPACITY),
+            ))
+        } else {
+            Some(fixed(KineticNode::shaft(axis)))
+        }
     });
     // 水车：侧面贴着水/岩浆时输出 8 RPM / 32 应力，否则退化成普通传动杆（不产能）
     r.block_capability(&KINETIC, &water_wheel, |host, _side, state, be| {
