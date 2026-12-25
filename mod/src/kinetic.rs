@@ -31,8 +31,8 @@
 //! - 护目镜 HUD 读数（`kinetic_info_at` 给出 rpm / 应力占用百分比）。
 
 use mod_api::{
-    Block, BlockKey, BlocksEvent, Direction, FixedKineticHandler, HostBlockStates, KineticHandler,
-    KineticNode, Registrar, ServerHost, KINETIC,
+    Block, BlockKey, BlockMetadata, BlocksEvent, Direction, FixedKineticHandler, HostBlockStates,
+    KineticHandler, KineticNode, Registrar, ServerHost, KINETIC,
 };
 
 /// 方块 id（Horizon 注册后完整 id）。
