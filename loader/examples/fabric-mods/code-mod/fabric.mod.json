@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "codemod",
+  "version": "1.2.0",
+  "name": "Java Code Mod Example",
+  "description": "含 Java 入口点的 Fabric 模组示例：元数据可加载，但执行代码需要 JVM 桥接",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.example.Codemod"],
+    "client": [{"adapter": "kotlin", "value": "com.example.KtCodemod::init"}]
+  },
+  "mixins": ["codemod.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.15",
+    "fabric-api": "*",
+    "minecraft": "~1.21",
+    "java": ">=17",
+    "datapackmod": "*"
+  }
+}

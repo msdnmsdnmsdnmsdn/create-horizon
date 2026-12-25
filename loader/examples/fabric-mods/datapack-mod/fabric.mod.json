@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "datapackmod",
+  "version": "1.0.0",
+  "name": "Datapack Mod Example",
+  "description": "纯数据 Fabric 模组示例：加载器可以原生加载并注册配方",
+  "environment": "*",
+  "depends": {
+    "minecraft": "1.21.x"
+  }
+}

@@ -5,6 +5,7 @@
 //! - `horizon-loader modlist <mods-dir> enable <id>` / `disable <id>`：改写 `mods.list.json`。
 
 use horizon_loader::config::set_path;
+use horizon_loader::fabric::{FabricBuiltins, FabricEnvironment, NativeSupport};
 use horizon_loader::{discover, resolve, ConfigStore, ModList, Side, Version};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,9 @@ fn usage() -> ExitCode {
     eprintln!("       horizon-loader config <mods-dir> list");
     eprintln!("       horizon-loader config <mods-dir> show <id>");
     eprintln!("       horizon-loader config <mods-dir> set <id> <key[.subkey]> <json-value>");
+    eprintln!(
+        "       horizon-loader fabric <dir-or-jar> [--minecraft <ver>] [--fabric-loader <ver>] [--java <ver>] [--fabric-api <ver|none>] [--side client|server]"
+    );
     ExitCode::from(2)
 }
 
@@ -264,12 +268,136 @@ fn cmd_config(args: &[String]) -> ExitCode {
     }
 }
 
+/// `fabric`：按 Fabric 规则扫描模组（`fabric.mod.json` / `.jar` / 嵌套 jar），打印每个模组是否可原生运行、
+/// 依赖解析加载顺序与错误/警告。
+fn cmd_fabric(args: &[String]) -> ExitCode {
+    let Some(root) = args.get(1) else {
+        return usage();
+    };
+    let flag = |name: &str| -> Option<String> {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    let mut builtins = FabricBuiltins::default();
+    if let Some(v) = flag("--minecraft") {
+        builtins.minecraft = v;
+    }
+    if let Some(v) = flag("--fabric-loader") {
+        builtins.fabricloader = v;
+    }
+    if let Some(v) = flag("--java") {
+        builtins.java = v;
+    }
+    if let Some(v) = flag("--fabric-api") {
+        builtins.fabric_api = if v == "none" { None } else { Some(v) };
+    }
+    let side = match flag("--side").as_deref() {
+        None => Side::Client,
+        Some(text) => match Side::parse(text) {
+            Some(s) => s,
+            None => {
+                eprintln!("unknown side: {text} (expected client or server)");
+                return ExitCode::from(2);
+            }
+        },
+    };
+
+    let root_path = Path::new(root);
+    let env = match FabricEnvironment::discover(root_path, &builtins) {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("fabric discover error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    println!("fabric environment: {}", root_path.display());
+    println!(
+        "builtins: minecraft={} fabricloader={} java={} fabric-api={}",
+        builtins.minecraft,
+        builtins.fabricloader,
+        builtins.java,
+        builtins.fabric_api.as_deref().unwrap_or("<not provided>")
+    );
+    println!(
+        "discovered {} mod(s) for side {}",
+        env.mods.len(),
+        if side == Side::Client { "client" } else { "server" }
+    );
+    let mut data_only = 0usize;
+    let mut jvm_only = 0usize;
+    let mut total_recipes = 0usize;
+    for m in &env.mods {
+        let support = m.native_support();
+        match support {
+            NativeSupport::DataOnly => data_only += 1,
+            NativeSupport::RequiresJvm => jvm_only += 1,
+        }
+        let tag = match support {
+            NativeSupport::DataOnly => "data-only (native)",
+            NativeSupport::RequiresJvm => "requires-jvm",
+        };
+        let side_tag = if m.manifest.supports_side(side) { "" } else { " [other side]" };
+        println!(
+            "  - {} {} [{tag}]{side_tag} source: {}",
+            m.manifest.id,
+            m.metadata.version,
+            m.source.describe()
+        );
+        println!(
+            "      entrypoints: main={} client={} server={}  mixins={}  recipes={}  assets={}  data={}  nestedJars={}",
+            m.entrypoints("main").len(),
+            m.entrypoints("client").len(),
+            m.entrypoints("server").len(),
+            m.mixin_configs.len(),
+            m.recipes.len(),
+            m.asset_files.len(),
+            m.data_files.len(),
+            m.nested_jars.len()
+        );
+        if let Some(aw) = &m.access_widener {
+            println!("      accessWidener: {aw}");
+        }
+        total_recipes += m.recipes.len();
+    }
+    for w in &env.warnings {
+        println!("warning: {w}");
+    }
+    for e in &env.errors {
+        println!("error: {e}");
+    }
+    println!("native summary: data-only={data_only} requires-jvm={jvm_only} data-recipes={total_recipes}");
+    match env.resolve_for_side(side) {
+        Ok(plan) => {
+            for w in &plan.warnings {
+                println!("warning: {w}");
+            }
+            println!("load order ({} mod(s)):", plan.order.len());
+            for (i, id) in plan.order.iter().enumerate() {
+                println!("  {}. {id}", i + 1);
+            }
+        }
+        Err(errors) => {
+            for e in &errors {
+                println!("error: {e}");
+            }
+            return ExitCode::from(1);
+        }
+    }
+    if !env.errors.is_empty() {
+        return ExitCode::from(1);
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("check") => cmd_check(&args),
         Some("modlist") => cmd_modlist(&args),
         Some("config") => cmd_config(&args),
+        Some("fabric") => cmd_fabric(&args),
         _ => usage(),
     }
 }

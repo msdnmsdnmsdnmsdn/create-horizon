@@ -47,6 +47,17 @@
 
 - 每模组配置 `config::ConfigStore`：`<mods-dir>/config/<mod-id>.json`，`load_or_init(id, defaults)` 生成/补齐默认键（保留玩家改动、类型不符时保留玩家值）、`set`/`save` 落盘；CLI `config <mods-dir> list|show <id>|set <id> <key[.subkey]> <json>`
 
+## Fabric 兼容层（原生加载 Fabric 模组）
+
+细节见 [`docs/FABRIC-COMPAT.md`](../docs/FABRIC-COMPAT.md)。要点：
+
+- 直接读取 `fabric.mod.json`（schemaVersion 0/1/2）、`*.jar`、解包目录与嵌套 jar（Jar-in-Jar）；ZIP 读取内置（存储 + deflate），不需要 `unzip`。
+- Fabric 版本谓词（`~ ^ >= <= > < =`、通配符 `1.19.x`、`||`、数组 OR）展开为 `VersionReq` 走统一依赖图。
+- 内置虚拟模组：`minecraft` / `fabricloader` / `java` / `fabric-api`（版本可配，`--fabric-api none` 表示不提供）。
+- **纯数据/资源模组**（无 entrypoints / mixins / accessWidener）→ `data-only (native)`，配方直接进 `RegistryPlan`，可以原生运行；
+  **含 Java 入口点的模组** → `requires-jvm`：元数据、依赖、资源与配方都能原生加载，但 Java 字节码执行需要 JVM + `net.minecraft.*`/Fabric API 的 Java 兼容层（尚未实现）。
+- CLI：`horizon-loader fabric <mods-dir-or-jar> [--side client|server] [--minecraft <ver>] [--fabric-loader <ver>] [--java <ver>] [--fabric-api <ver|none>]`。
+
 ## 用法
 ```bash
 # 单元测试（本机离线可跑）
@@ -63,9 +74,13 @@ cargo run --manifest-path loader/Cargo.toml -- modlist loader/examples/mods enab
 # 每模组配置：查看/修改 <mods-dir>/config/<id>.json
 cargo run --manifest-path loader/Cargo.toml -- config loader/examples/mods show create
 cargo run --manifest-path loader/Cargo.toml -- config loader/examples/mods set create speed.max 32
+
+# Fabric 兼容层：检查 Fabric 模组目录 / 单个 jar
+cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mods --side server
 ```
 
 ## 现状 / 没做的
 - 入口目前按 `HashMap<String, Box<dyn HorizonMod>>` 的 catalog 查找，还没有把 `.hmod` 的静态/动态库真正 dlopen 起来（这一步要写进 `horizon-mod-host`，需要完整引擎构建环境）。
 - 还没有 Mixin 字节码/函数替换实现，只解析了清单里的 `mixins` 字段。
+- Fabric 模组的 Java 字节码还不执行：纯数据模组可原生运行；含 Java 入口点的模组只做元数据/依赖/资源/配方加载并标记 `requires-jvm`（见 `docs/FABRIC-COMPAT.md` 的路线）。
 - 版本范围支持 `||` 与简写版本，但还不支持预发布通配等完整 npm semver 语法。

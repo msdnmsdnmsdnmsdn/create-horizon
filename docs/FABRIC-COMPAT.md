@@ -1,0 +1,54 @@
+# Fabric 兼容层（horizon-loader）
+
+目标：让 `horizon-loader` 能**原生识别并加载 Fabric 模组**（`fabric.mod.json` / `.jar` / 嵌套 jar / 数据包配方），
+把 Fabric 的清单、版本谓词、加载顺序、按侧（client/server）过滤、数据资源接入加载器统一模型。
+
+## 能做到什么，做不到什么
+
+| 模组类型 | 现状 | 说明 |
+|---|---|---|
+| 纯数据 / 资源模组（无 `entrypoints`、无 `mixins`、无 `accessWidener`） | **原生运行**（`data-only (native)`） | `data/<ns>/recipe/**.json` 直接注册进 `RegistryPlan`，`assets/` / `data/` 文件清单可供宿主资源系统使用 |
+| 含 Java 入口点 / mixin / accessWidener 的模组 | **元数据原生加载，代码不执行**（`requires-jvm`） | 依赖解析、加入加载顺序、资源与配方提取都正常；真正执行 Java 字节码需要 JVM + `net.minecraft.*` / Fabric API 的 Java 侧实现，Horizon 是 Rust 重写引擎，目前没有 |
+
+也就是说：**“加载”这一层对 Fabric 格式是原生的**；**“执行 Java 代码”这一层**不是纯 Rust 加载器能凭空补齐的，
+需要 JVM 桥（`jni` / 嵌入 `libjvm`）+ 一份面向 Horizon 的 `net.minecraft.*` / Fabric API Java 兼容层，
+这是后续独立里程碑，不会被伪装成已完成。
+
+## 用法
+
+```bash
+# 安装（同之前）
+cargo install --path loader --locked
+
+# 检查一个 Fabric mods 目录（.jar、解包目录、嵌套 jar 都支持）
+horizon-loader fabric <mods-dir-or-jar> [--side client|server] \
+  [--minecraft 1.21.1] [--fabric-loader 0.16.10] [--java 21] [--fabric-api 0.116.0|none]
+
+# 仓库自带示例
+cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mods --side server
+```
+
+输出：每个模组的 `data-only (native)` / `requires-jvm` 判定、入口点 / mixin / 配方 / 资源 / 嵌套 jar 统计、
+警告与错误、最终加载顺序。
+
+## 已实现的 Fabric 语义
+
+- **清单**：`fabric.mod.json` 的 `schemaVersion`（0/1/2）、`id`、`version`（宽松版本号归一化，如 `v1.2.3` / `1.2.3.4` / 带 `+build`）、`name`、`description`、`environment`、`entrypoints`（字符串 / 数组 / `{adapter, value}`）、`depends` / `recommends` / `suggests`、`breaks` / `conflicts`、`provides`、`jars`、`mixins`（字符串 / 数组 / `{config, environment}`）、`accessWidener`、`authors`（字符串或 `{name}`）、`license`、`contact`、`icon`、`custom`。
+- **版本谓词**（`fabric::predicate`）：`*`、精确、`> >= < <= =`、`~`、`^`、通配符 `1.19.x` / `1.x` / `x`、空格或逗号 AND、`||` OR、字符串数组 OR、操作符与版本间可留空格（`>= 0.14.9`）；展开成加载器 `VersionReq` 后走统一依赖图。
+- **内置模组**：`minecraft`、`fabricloader`、`java`、`fabric-api` 由 `FabricBuiltins` 提供版本并在转换清单时校验消解；`fabric-api` 可以设为 `none`，此时依赖它的模组会报缺失。
+- **发现**（`fabric::runtime`）：
+  - 单个 `.jar`、解包的模组目录（含 `fabric.mod.json`）、mods 目录（扫描子目录与 `*.jar`）；
+  - ZIP 读取器 `jar.rs`（存储 + deflate，无需外部 `unzip`）；
+  - 嵌套 jar：`jars` 字段（缺失报错），老模组未写 `jars` 时扫描 `META-INF/jars/*.jar`，最大深度 3，无 `fabric.mod.json` 的嵌套库静默跳过；
+  - 单个坏模组只进 `errors`，不影响目录里其他模组。
+- **数据与资源**：`data/<ns>/recipe/**.json` 提取为 `RecipeDecl`；`assets/`、`data/` 其余文件列清单；校验声明的 mixin 配置与 accessWidener 文件是否真的在包内（缺失记 warning）。
+- **按侧**：`environment` 为 `client` / `server` 的模组在对应侧被过滤（`resolve_for_side`、`register_data_only`）。
+- **原生注册**：`FabricEnvironment::register_data_only(side, &mut RegistryPlan)` 只注册 `DataOnly` 模组的配方，`RequiresJvm` 模组写入 `skipped_jvm`。
+
+## 后续路线（按优先级）
+
+1. **资源/数据真正进引擎**：把 `assets/`（模型、贴图、语言）与 `data/`（loot table、tags、advancement）接入 Horizon 资源与数据包加载器；目前只提取配方并列出其余文件。
+2. **Fabric API 的 Rust 侧适配层**：注册表（`Registry.register`）、事件（`ServerLifecycleEvents` / `PlayerEvents`）、物品组、命令等映射到 `mod_api`。
+3. **JVM 桥（执行 Java 模组代码）**：嵌入 JVM 调用 `ModInitializer.onInitialize`，提供 `net.fabricmc.loader.api.*` 桩；需要为 `net.minecraft.*` 提供 Java 兼容层（工作量最大的部分）。
+4. **Mixin 字节码变换**：解析 mixin 配置并应用到目标类（依赖第 3 步的 JVM 或纯 Rust 类变换）。
+5. **语言适配器**：`kotlin` / `scala` 等非 `default` 适配器的入口点识别与启动。

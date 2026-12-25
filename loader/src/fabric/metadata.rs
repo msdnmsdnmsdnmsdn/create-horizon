@@ -1,0 +1,655 @@
+//! `fabric.mod.json`（schemaVersion 1 / 2）解析与转换：
+//! 把 Fabric 清单转成加载器内部 `Manifest`，使 Fabric 模组能走同一套依赖图 / 生命周期 / 注册表。
+
+use super::predicate::VersionPredicate;
+use crate::manifest::{validate_mod_id, Entrypoints, Manifest, ENGINE_ID};
+use crate::version::{Version, VersionError};
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+pub const FABRIC_MOD_JSON: &str = "fabric.mod.json";
+/// Fabric API 兼容层对外声明的虚版本（仅用于依赖解析；不是真正的 Fabric API 实现）。
+pub const DEFAULT_FABRIC_API_VERSION: &str = "0.116.0";
+pub const DEFAULT_MINECRAFT_VERSION: &str = "1.21.1";
+pub const DEFAULT_FABRICLOADER_VERSION: &str = "0.16.10";
+pub const DEFAULT_JAVA_VERSION: &str = "21";
+
+#[derive(Clone, Debug)]
+pub enum FabricMetaError {
+    Json(String),
+    UnsupportedSchema(u32),
+    InvalidId(String),
+    InvalidVersion(String),
+    InvalidEnv(String),
+    InvalidPredicate {
+        dep: String,
+        requirement: String,
+        error: String,
+    },
+    BuiltinMismatch {
+        dep: String,
+        requirement: String,
+        found: String,
+    },
+    BuiltinBroken {
+        dep: String,
+        requirement: String,
+        found: String,
+    },
+    Manifest(String),
+}
+
+impl std::fmt::Display for FabricMetaError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FabricMetaError::Json(e) => write!(f, "invalid fabric.mod.json: {e}"),
+            FabricMetaError::UnsupportedSchema(v) => {
+                write!(f, "unsupported fabric schemaVersion {v} (expected 1 or 2)")
+            }
+            FabricMetaError::InvalidId(id) => write!(f, "invalid mod id: {id}"),
+            FabricMetaError::InvalidVersion(v) => write!(f, "invalid version: {v}"),
+            FabricMetaError::InvalidEnv(e) => write!(f, "invalid environment: {e}"),
+            FabricMetaError::InvalidPredicate {
+                dep,
+                requirement,
+                error,
+            } => write!(
+                f,
+                "invalid version predicate for dependency '{dep}' ({requirement}): {error}"
+            ),
+            FabricMetaError::BuiltinMismatch {
+                dep,
+                requirement,
+                found,
+            } => write!(
+                f,
+                "requires '{dep}' {requirement}, but the host provides {found}"
+            ),
+            FabricMetaError::BuiltinBroken {
+                dep,
+                requirement,
+                found,
+            } => write!(
+                f,
+                "breaks '{dep}' {requirement}, but the host provides {found}"
+            ),
+            FabricMetaError::Manifest(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for FabricMetaError {}
+
+/// `depends` 等字段的值：字符串（一个谓词）或字符串数组（OR）。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum VersionSpec {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl VersionSpec {
+    pub fn values(&self) -> Vec<String> {
+        match self {
+            VersionSpec::One(s) => vec![s.clone()],
+            VersionSpec::Many(v) => v.clone(),
+        }
+    }
+
+    pub fn predicate(&self) -> Result<VersionPredicate, VersionError> {
+        VersionPredicate::parse_all(&self.values())
+    }
+}
+
+/// 入口点值：`"com.example.Mod"`、`"com.example.Mod::method"` 或 `{ "adapter": "...", "value": "..." }`。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum EntrypointValue {
+    Plain(String),
+    Detailed {
+        #[serde(default)]
+        adapter: Option<String>,
+        value: String,
+    },
+}
+
+impl EntrypointValue {
+    pub fn value(&self) -> &str {
+        match self {
+            EntrypointValue::Plain(v) => v,
+            EntrypointValue::Detailed { value, .. } => value,
+        }
+    }
+
+    pub fn adapter(&self) -> Option<&str> {
+        match self {
+            EntrypointValue::Plain(_) => None,
+            EntrypointValue::Detailed { adapter, .. } => adapter.as_deref(),
+        }
+    }
+
+    /// 用于加载器清单的字符串表示：非 java 适配器写成 `adapter:value`。
+    pub fn display_value(&self) -> String {
+        match self.adapter() {
+            None => self.value().to_string(),
+            Some(a) if a == "default" => self.value().to_string(),
+            Some(a) => format!("{a}:{}", self.value()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum EntrypointList {
+    One(EntrypointValue),
+    Many(Vec<EntrypointValue>),
+}
+
+impl EntrypointList {
+    pub fn to_vec(&self) -> Vec<EntrypointValue> {
+        match self {
+            EntrypointList::One(v) => vec![v.clone()],
+            EntrypointList::Many(v) => v.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum MixinEntry {
+    Config(String),
+    Detailed {
+        config: String,
+        #[serde(default)]
+        environment: Option<String>,
+    },
+}
+
+impl MixinEntry {
+    pub fn config(&self) -> &str {
+        match self {
+            MixinEntry::Config(c) => c,
+            MixinEntry::Detailed { config, .. } => config,
+        }
+    }
+
+    pub fn environment(&self) -> Option<&str> {
+        match self {
+            MixinEntry::Config(_) => None,
+            MixinEntry::Detailed { environment, .. } => environment.as_deref(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum MixinList {
+    One(MixinEntry),
+    Many(Vec<MixinEntry>),
+}
+
+impl MixinList {
+    pub fn to_vec(&self) -> Vec<MixinEntry> {
+        match self {
+            MixinList::One(e) => vec![e.clone()],
+            MixinList::Many(v) => v.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Author {
+    Name(String),
+    Detailed { name: String },
+}
+
+impl Author {
+    pub fn name(&self) -> &str {
+        match self {
+            Author::Name(n) => n,
+            Author::Detailed { name } => name,
+        }
+    }
+}
+
+/// 宿主（Horizon + 本加载器）为 Fabric 模组提供的“内置模组”版本。
+#[derive(Clone, Debug)]
+pub struct FabricBuiltins {
+    pub minecraft: String,
+    pub fabricloader: String,
+    pub java: String,
+    /// Fabric API 兼容层声明的版本；`None` 表示不提供（依赖 `fabric-api` 的模组会报缺失）。
+    pub fabric_api: Option<String>,
+}
+
+impl Default for FabricBuiltins {
+    fn default() -> Self {
+        Self {
+            minecraft: DEFAULT_MINECRAFT_VERSION.to_string(),
+            fabricloader: DEFAULT_FABRICLOADER_VERSION.to_string(),
+            java: DEFAULT_JAVA_VERSION.to_string(),
+            fabric_api: Some(DEFAULT_FABRIC_API_VERSION.to_string()),
+        }
+    }
+}
+
+impl FabricBuiltins {
+    /// 内置虚拟模组版本（`minecraft` / `fabricloader` / `java` / `fabric-api`）。
+    pub fn version_of(&self, id: &str) -> Option<&str> {
+        match id {
+            "minecraft" => Some(&self.minecraft),
+            "fabricloader" => Some(&self.fabricloader),
+            "java" => Some(&self.java),
+            "fabric-api" => self.fabric_api.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+/// 完整 `fabric.mod.json`（未知字段忽略，保持向前兼容）。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FabricModJson {
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
+    pub id: String,
+    pub version: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub environment: Option<String>,
+    #[serde(default)]
+    pub entrypoints: BTreeMap<String, EntrypointList>,
+    #[serde(default)]
+    pub depends: BTreeMap<String, VersionSpec>,
+    #[serde(default)]
+    pub recommends: BTreeMap<String, VersionSpec>,
+    #[serde(default)]
+    pub suggests: BTreeMap<String, VersionSpec>,
+    #[serde(default)]
+    pub breaks: BTreeMap<String, VersionSpec>,
+    #[serde(default)]
+    pub conflicts: BTreeMap<String, VersionSpec>,
+    #[serde(default)]
+    pub provides: Vec<String>,
+    #[serde(default)]
+    pub jars: Vec<String>,
+    #[serde(default)]
+    pub mixins: Option<MixinList>,
+    #[serde(default)]
+    pub access_widener: Option<String>,
+    #[serde(default)]
+    pub license: Option<Value>,
+    #[serde(default)]
+    pub authors: Vec<Author>,
+    #[serde(default)]
+    pub contact: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub icon: Option<Value>,
+    #[serde(default)]
+    pub custom: Option<Value>,
+}
+
+fn default_schema_version() -> u32 {
+    1
+}
+
+/// Fabric 版本号比较宽松（`v1.2.3`、`1.2.3.4`、`1.20.1-1.2.3`、带 `+build` 等）。
+/// 尽量映射成加载器可解析的 semver；实在解析不了的降级为 `0.0.0+<原始串>`（可加载、可显示，但精确比较不保证）。
+pub fn coerce_version(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if Version::parse(trimmed).is_ok() {
+        return trimmed.to_string();
+    }
+    if let Some(stripped) = trimmed.strip_prefix(['v', 'V']) {
+        if Version::parse(stripped).is_ok() {
+            return stripped.to_string();
+        }
+    }
+    // `1.2.3.4` → `1.2.3`（多余段塞进 build）
+    let core = trimmed.split(['-', '+']).next().unwrap_or(trimmed);
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() > 3 && parts.iter().all(|p| p.parse::<u64>().is_ok()) {
+        let head = format!("{}.{}.{}", parts[0], parts[1], parts[2]);
+        // 剩余段（含预发布）拼成 build 元数据，避免丢失信息
+        let tail: Vec<&str> = parts[3..].to_vec();
+        let s = format!("{head}+{}", tail.join("."));
+        if Version::parse(&s).is_ok() {
+            return s;
+        }
+    }
+    let sanitized: String = trimmed
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-') {
+                c
+            } else {
+                '.'
+            }
+        })
+        .collect();
+    format!("0.0.0+{sanitized}")
+}
+
+impl FabricModJson {
+    pub fn parse(text: &str) -> Result<Self, FabricMetaError> {
+        let meta: FabricModJson =
+            serde_json::from_str(text).map_err(|e| FabricMetaError::Json(e.to_string()))?;
+        meta.validate()?;
+        Ok(meta)
+    }
+
+    pub fn validate(&self) -> Result<(), FabricMetaError> {
+        if !(0..=2).contains(&self.schema_version) {
+            return Err(FabricMetaError::UnsupportedSchema(self.schema_version));
+        }
+        validate_mod_id(&self.id).map_err(FabricMetaError::InvalidId)?;
+        if self.version.trim().is_empty() {
+            return Err(FabricMetaError::InvalidVersion("empty".into()));
+        }
+        if let Some(env) = &self.environment {
+            if !matches!(env.as_str(), "*" | "client" | "server") {
+                return Err(FabricMetaError::InvalidEnv(env.clone()));
+            }
+        }
+        for p in &self.provides {
+            validate_mod_id(p).map_err(FabricMetaError::InvalidId)?;
+        }
+        Ok(())
+    }
+
+    /// 规范化后的环境（缺省 `"*"`）。
+    pub fn environment(&self) -> &str {
+        self.environment.as_deref().unwrap_or("*")
+    }
+
+    pub fn supports_side(&self, side: crate::manifest::Side) -> bool {
+        match self.environment() {
+            "*" => true,
+            "client" => side == crate::manifest::Side::Client,
+            "server" => side == crate::manifest::Side::Server,
+            _ => false,
+        }
+    }
+
+    pub fn entrypoints_named(&self, name: &str) -> Vec<EntrypointValue> {
+        self.entrypoints
+            .get(name)
+            .map(EntrypointList::to_vec)
+            .unwrap_or_default()
+    }
+
+    /// 所有入口点（含自定义键，如 `fabric-datagen`、`jei_mod_plugin`）。
+    pub fn all_entrypoints(&self) -> Vec<(String, EntrypointValue)> {
+        let mut out = Vec::new();
+        for (key, list) in &self.entrypoints {
+            for v in list.to_vec() {
+                out.push((key.clone(), v));
+            }
+        }
+        out
+    }
+
+    /// 是否需要 JVM 字节码执行（任何 Java 入口点 / 非 default 语言适配器 / mixin / accessWidener）。
+    pub fn requires_jvm(&self) -> bool {
+        let has_java_entrypoint = self
+            .all_entrypoints()
+            .iter()
+            .any(|(_, e)| e.adapter().map_or(true, |a| a == "default" || a == "java"));
+        let has_mixins = !self.mixin_entries().is_empty();
+        let has_aw = self.access_widener.is_some();
+        has_java_entrypoint || has_mixins || has_aw
+    }
+
+    pub fn mixin_entries(&self) -> Vec<MixinEntry> {
+        self.mixins
+            .as_ref()
+            .map(MixinList::to_vec)
+            .unwrap_or_default()
+    }
+
+    pub fn mixin_configs(&self) -> Vec<String> {
+        self.mixin_entries()
+            .iter()
+            .map(|m| m.config().to_string())
+            .collect()
+    }
+
+    pub fn author_names(&self) -> Vec<String> {
+        self.authors.iter().map(|a| a.name().to_string()).collect()
+    }
+
+    /// 转成加载器内部清单。
+    ///
+    /// - 内置依赖（`minecraft` / `fabricloader` / `java` / `fabric-api`）在这里按 `builtins` 校验并消解；
+    /// - 其余依赖的 Fabric 谓词被展开为 `VersionReq` 形式（带通配符/`~`/`^` 也支持）；
+    /// - `breaks` 与旧字段 `conflicts` 合并进 `Manifest.breaks`。
+    pub fn to_manifest(&self, builtins: &FabricBuiltins) -> Result<Manifest, FabricMetaError> {
+        let mut depends = BTreeMap::new();
+        for (dep, spec) in &self.depends {
+            let pred = spec
+                .predicate()
+                .map_err(|e| FabricMetaError::InvalidPredicate {
+                    dep: dep.clone(),
+                    requirement: spec.values().join(" || "),
+                    error: e.0,
+                })?;
+            if let Some(found) = builtins.version_of(dep) {
+                let fv = Version::parse(found).map_err(|e| FabricMetaError::InvalidVersion(e.0))?;
+                if !pred.matches(&fv) {
+                    return Err(FabricMetaError::BuiltinMismatch {
+                        dep: dep.clone(),
+                        requirement: pred.raw.clone(),
+                        found: found.to_string(),
+                    });
+                }
+                continue;
+            }
+            validate_mod_id(dep).map_err(|_| FabricMetaError::InvalidId(dep.clone()))?;
+            depends.insert(dep.clone(), pred.normalize());
+        }
+
+        let mut recommends = BTreeMap::new();
+        for (dep, spec) in &self.recommends {
+            let pred = spec
+                .predicate()
+                .map_err(|e| FabricMetaError::InvalidPredicate {
+                    dep: dep.clone(),
+                    requirement: spec.values().join(" || "),
+                    error: e.0,
+                })?;
+            if builtins.version_of(dep).is_some() {
+                continue;
+            }
+            validate_mod_id(dep).map_err(|_| FabricMetaError::InvalidId(dep.clone()))?;
+            recommends.insert(dep.clone(), pred.normalize());
+        }
+
+        let mut breaks = BTreeMap::new();
+        for (dep, spec) in self.breaks.iter().chain(self.conflicts.iter()) {
+            let pred = spec
+                .predicate()
+                .map_err(|e| FabricMetaError::InvalidPredicate {
+                    dep: dep.clone(),
+                    requirement: spec.values().join(" || "),
+                    error: e.0,
+                })?;
+            if let Some(found) = builtins.version_of(dep) {
+                let fv = Version::parse(found).map_err(|e| FabricMetaError::InvalidVersion(e.0))?;
+                if pred.matches(&fv) {
+                    return Err(FabricMetaError::BuiltinBroken {
+                        dep: dep.clone(),
+                        requirement: pred.raw.clone(),
+                        found: found.to_string(),
+                    });
+                }
+                continue;
+            }
+            validate_mod_id(dep).map_err(|_| FabricMetaError::InvalidId(dep.clone()))?;
+            breaks.insert(dep.clone(), pred.normalize());
+        }
+
+        let entrypoints = Entrypoints {
+            main: self
+                .entrypoints_named("main")
+                .iter()
+                .map(EntrypointValue::display_value)
+                .collect(),
+            client: self
+                .entrypoints_named("client")
+                .iter()
+                .map(EntrypointValue::display_value)
+                .collect(),
+            server: self
+                .entrypoints_named("server")
+                .iter()
+                .map(EntrypointValue::display_value)
+                .collect(),
+        };
+
+        let manifest = Manifest {
+            schema_version: crate::manifest::SCHEMA_VERSION,
+            id: self.id.clone(),
+            version: coerce_version(&self.version),
+            name: self.name.clone(),
+            description: self.description.clone(),
+            authors: self.author_names(),
+            license: self
+                .license
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            environment: Some(self.environment().to_string()),
+            entrypoints,
+            depends,
+            recommends,
+            provides: self.provides.clone(),
+            breaks,
+            mixins: self.mixin_configs(),
+            load_after: Vec::new(),
+            load_before: Vec::new(),
+        };
+        manifest
+            .validate()
+            .map_err(|e| FabricMetaError::Manifest(e.to_string()))?;
+        Ok(manifest)
+    }
+}
+
+/// `horizon` 内置引擎 id 也可以出现在 Fabric 依赖里（扩展用法）。
+pub fn is_engine_builtin(id: &str) -> bool {
+    id == ENGINE_ID
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"{
+        "schemaVersion": 1,
+        "id": "examplemod",
+        "version": "1.4.2+mc1.21.1",
+        "name": "Example Mod",
+        "description": "demo",
+        "authors": ["Alice", {"name": "Bob"}],
+        "license": "MIT",
+        "environment": "*",
+        "entrypoints": {
+            "main": ["com.example.ExampleMod", {"adapter": "kotlin", "value": "com.example.KtMod::init"}],
+            "client": [{"value": "com.example.client.ClientMod"}],
+            "server": []
+        },
+        "mixins": ["examplemod.mixins.json", {"config": "examplemod.client.mixins.json", "environment": "client"}],
+        "accessWidener": "examplemod.accesswidener",
+        "depends": {
+            "fabricloader": ">=0.14.9",
+            "fabric-api": "*",
+            "minecraft": "~1.21",
+            "java": ">=17",
+            "otherlib": ["1.2.x", ">=2.0.0 <2.1.0"]
+        },
+        "recommends": {
+            "modmenu": "*"
+        },
+        "breaks": {
+            "badmod": "<=1.0.0"
+        },
+        "provides": ["example-api"],
+        "jars": ["META-INF/jars/lib.jar"]
+    }"#;
+
+    #[test]
+    fn parses_and_converts_fabric_metadata() {
+        let meta = FabricModJson::parse(SAMPLE).unwrap();
+        assert_eq!(meta.id, "examplemod");
+        assert_eq!(
+            meta.author_names(),
+            vec!["Alice".to_string(), "Bob".to_string()]
+        );
+        assert_eq!(meta.mixin_configs().len(), 2);
+        assert!(meta.requires_jvm());
+        let builtins = FabricBuiltins::default();
+        let manifest = meta.to_manifest(&builtins).unwrap();
+        assert_eq!(manifest.id, "examplemod");
+        assert_eq!(manifest.environment.as_deref(), Some("*"));
+        // 内置依赖被消解，不进入 manifest.depends
+        assert!(!manifest.depends.contains_key("minecraft"));
+        assert!(!manifest.depends.contains_key("fabric-api"));
+        assert!(!manifest.depends.contains_key("java"));
+        // 普通依赖的谓词被展开成 VersionReq 语法
+        assert_eq!(
+            manifest.depends.get("otherlib").unwrap(),
+            ">=1.2.0, <1.3.0 || >=2.0.0, <2.1.0"
+        );
+        assert_eq!(manifest.recommends.get("modmenu").unwrap(), "*");
+        assert_eq!(manifest.breaks.get("badmod").unwrap(), "<=1.0.0");
+        assert_eq!(manifest.provides, vec!["example-api".to_string()]);
+        assert_eq!(manifest.entrypoints.main.len(), 2);
+        assert_eq!(
+            manifest.entrypoints.main[1],
+            "kotlin:com.example.KtMod::init"
+        );
+        assert_eq!(manifest.version, "1.4.2+mc1.21.1");
+        // 转换后的依赖图能直接解析
+        let _ =
+            crate::version::VersionReq::parse(manifest.depends.get("otherlib").unwrap()).unwrap();
+    }
+
+    #[test]
+    fn reports_builtin_mismatch_and_invalid_predicates() {
+        let json =
+            r#"{"schemaVersion":1,"id":"demo","version":"1.0.0","depends":{"minecraft":">=1.22"}}"#;
+        let meta = FabricModJson::parse(json).unwrap();
+        let err = meta.to_manifest(&FabricBuiltins::default()).unwrap_err();
+        assert!(
+            matches!(err, FabricMetaError::BuiltinMismatch { .. }),
+            "{err}"
+        );
+
+        let bad = r#"{"schemaVersion":1,"id":"demo","version":"1.0.0","depends":{"x":">>1.0"}}"#;
+        let meta = FabricModJson::parse(bad).unwrap();
+        assert!(matches!(
+            meta.to_manifest(&FabricBuiltins::default()).unwrap_err(),
+            FabricMetaError::InvalidPredicate { .. }
+        ));
+    }
+
+    #[test]
+    fn coerce_lenient_versions() {
+        assert_eq!(coerce_version("v1.2.3"), "1.2.3");
+        assert_eq!(coerce_version("1.2.3"), "1.2.3");
+        assert!(Version::parse(&coerce_version("1.2.3.4")).is_ok());
+        assert!(Version::parse(&coerce_version("mc1.21-build42")).is_ok());
+    }
+
+    #[test]
+    fn data_only_mod_does_not_require_jvm() {
+        let json = r#"{"schemaVersion":1,"id":"recipes","version":"1.0.0"}"#;
+        let meta = FabricModJson::parse(json).unwrap();
+        assert!(!meta.requires_jvm());
+    }
+}

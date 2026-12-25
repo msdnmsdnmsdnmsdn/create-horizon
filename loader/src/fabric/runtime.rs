@@ -1,0 +1,646 @@
+//! Fabric 模组发现：扫描模组目录 / `.jar` / 解包目录，读取 `fabric.mod.json`、嵌套 jar（Jar-in-Jar）、
+//! 数据包配方、资源、mixin 配置与 accessWidener，并转成加载器统一模型。
+//!
+//! 「原生运行 Fabric 模组」的边界：
+//! - **纯数据/资源模组**（没有 Java 入口点、没有 mixin、没有 accessWidener）：加载器可以原生加载，
+//!   配方会直接进入 `RegistryPlan`（对应 Fabric 数据包模组）。
+//! - **含 Java 字节码的模组**：元数据、依赖、资源、配方都能原生加载；但真正执行 Java 入口点
+//!   需要 JVM + `net.minecraft.*` / Fabric API 的 Java 兼容层，当前标记为 `RequiresJvm`，不会假装能跑。
+
+use super::metadata::{FabricBuiltins, FabricMetaError, FabricModJson, FABRIC_MOD_JSON};
+use crate::graph::{resolve, GraphError, LoadPlan};
+use crate::jar::{ZipArchive, ZipError};
+use crate::manifest::{Manifest, Side};
+use crate::registry::{RecipeDecl, RegistryError, RegistryPlan};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// 嵌套 jar 的最大递归深度（防嵌套 jar 炸弹）。
+const MAX_NESTED_DEPTH: usize = 3;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeSupport {
+    /// 纯数据/资源模组：加载器可以直接加载并注册其配方。
+    DataOnly,
+    /// 含 Java 入口点 / mixin / accessWidener：需要 JVM 桥接才能执行代码。
+    RequiresJvm,
+}
+
+#[derive(Clone, Debug)]
+pub enum ModSource {
+    /// 解包后的模组目录（含 `fabric.mod.json`）。
+    Directory(PathBuf),
+    /// 模组 jar。
+    Jar(PathBuf),
+    /// jar 内的嵌套 jar（Jar-in-Jar）。
+    NestedJar { jar: PathBuf, entry: String },
+}
+
+impl ModSource {
+    pub fn describe(&self) -> String {
+        match self {
+            ModSource::Directory(p) => p.display().to_string(),
+            ModSource::Jar(p) => p.display().to_string(),
+            ModSource::NestedJar { jar, entry } => format!("{}!/{entry}", jar.display()),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FabricMod {
+    pub metadata: FabricModJson,
+    /// 转成加载器内部格式后的清单（可直接喂给 `graph::resolve` / `loader::run`）。
+    pub manifest: Manifest,
+    pub source: ModSource,
+    /// 顶层目录或顶层 jar 路径。
+    pub path: PathBuf,
+    /// 数据包配方（`data/<ns>/recipe/**.json`）。
+    pub recipes: Vec<RecipeDecl>,
+    /// `assets/` 下的文件路径（用于统计/资源加载）。
+    pub asset_files: Vec<String>,
+    /// `data/` 下的文件路径（配方外的数据文件，如 loot_table/tags）。
+    pub data_files: Vec<String>,
+    /// 声明的 mixin 配置文件。
+    pub mixin_configs: Vec<String>,
+    /// 声明了但没在模组里找到的 mixin 配置（非致命，记 warning）。
+    pub missing_mixin_configs: Vec<String>,
+    pub access_widener: Option<String>,
+    /// 模组内嵌套 jar 的条目路径。
+    pub nested_jars: Vec<String>,
+}
+
+impl FabricMod {
+    /// 没有 Java 入口点、没有 mixin、没有 accessWidener → 纯数据模组，可以原生运行。
+    pub fn native_support(&self) -> NativeSupport {
+        let has_entrypoints = !self.metadata.all_entrypoints().is_empty();
+        let has_mixins = !self.mixin_configs.is_empty();
+        let has_aw = self.metadata.access_widener.is_some();
+        if has_entrypoints || has_mixins || has_aw {
+            NativeSupport::RequiresJvm
+        } else {
+            NativeSupport::DataOnly
+        }
+    }
+
+    pub fn is_data_only(&self) -> bool {
+        self.native_support() == NativeSupport::DataOnly
+    }
+
+    /// Fabric 入口点（main/client/server）列表，保留语言适配器信息。
+    pub fn entrypoints(&self, name: &str) -> Vec<super::metadata::EntrypointValue> {
+        self.metadata.entrypoints_named(name)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum FabricDiscoverError {
+    Io(PathBuf, String),
+    InvalidMetadata {
+        path: PathBuf,
+        error: FabricMetaError,
+    },
+    Zip {
+        path: PathBuf,
+        error: ZipError,
+    },
+    MissingNestedJar {
+        jar: PathBuf,
+        entry: String,
+    },
+}
+
+impl std::fmt::Display for FabricDiscoverError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FabricDiscoverError::Io(p, e) => write!(f, "{}: {e}", p.display()),
+            FabricDiscoverError::InvalidMetadata { path, error } => {
+                write!(f, "{}: {error}", path.display())
+            }
+            FabricDiscoverError::Zip { path, error } => write!(f, "{}: {error}", path.display()),
+            FabricDiscoverError::MissingNestedJar { jar, entry } => {
+                write!(f, "{}: nested jar not found: {entry}", jar.display())
+            }
+        }
+    }
+}
+
+impl std::error::Error for FabricDiscoverError {}
+
+/// 发现结果：成功加载的模组 + 单个模组的错误/警告（不因一个坏 jar 中断整个目录扫描）。
+#[derive(Clone, Debug)]
+pub struct FabricEnvironment {
+    pub mods: Vec<FabricMod>,
+    pub errors: Vec<FabricDiscoverError>,
+    pub warnings: Vec<String>,
+    pub builtins: FabricBuiltins,
+}
+
+fn data_only_recipe_path(rel: &str) -> Option<String> {
+    // rel 形如 `<namespace>/recipe/<...>.json`
+    let (ns, rest) = rel.split_once('/')?;
+    if !rest.starts_with("recipe/") || !rel.ends_with(".json") {
+        return None;
+    }
+    Some(format!("{ns}:{rest}"))
+}
+
+fn collect_dir_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_dir_files(root, &path, out)?;
+        } else if let Ok(rel) = path.strip_prefix(root) {
+            out.push(rel.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    Ok(())
+}
+
+/// 在 jar 内按 Fabric 习惯找文件：先找根目录，再找 `assets/<ns>/...`。
+fn jar_has_config(archive: &ZipArchive, config: &str) -> bool {
+    if archive.contains(config) {
+        return true;
+    }
+    let (ns, path) = match config.split_once(':') {
+        Some((ns, p)) => (ns, p),
+        None => (config.split('.').next().unwrap_or(config), config),
+    };
+    archive.contains(&format!("assets/{ns}/{path}"))
+}
+
+impl FabricEnvironment {
+    /// 扫描 `root`：
+    /// - `root` 是 jar 文件 → 加载这一个 jar；
+    /// - `root` 是解包模组目录（含 `fabric.mod.json`）→ 加载这一个目录；
+    /// - `root` 是 mods 目录 → 逐个加载 `<dir>/<mod>/fabric.mod.json` 与 `<dir>/*.jar`（按文件名排序）。
+    pub fn discover(root: &Path, builtins: &FabricBuiltins) -> Result<Self, FabricDiscoverError> {
+        let mut env = FabricEnvironment {
+            mods: Vec::new(),
+            errors: Vec::new(),
+            warnings: Vec::new(),
+            builtins: builtins.clone(),
+        };
+        if !root.exists() {
+            return Err(FabricDiscoverError::Io(
+                root.to_path_buf(),
+                "not found".into(),
+            ));
+        }
+        if root.is_file() {
+            let data = fs::read(root)
+                .map_err(|e| FabricDiscoverError::Io(root.to_path_buf(), e.to_string()))?;
+            env.load_jar(root, data, ModSource::Jar(root.to_path_buf()), builtins, 0);
+        } else if root.join(FABRIC_MOD_JSON).is_file() {
+            env.load_dir(root, builtins);
+        } else {
+            let mut entries: Vec<PathBuf> = fs::read_dir(root)
+                .map_err(|e| FabricDiscoverError::Io(root.to_path_buf(), e.to_string()))?
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .collect();
+            entries.sort();
+            for path in entries {
+                if path.is_dir() && path.join(FABRIC_MOD_JSON).is_file() {
+                    env.load_dir(&path, builtins);
+                } else if path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("jar"))
+                {
+                    match fs::read(&path) {
+                        Ok(data) => {
+                            env.load_jar(&path, data, ModSource::Jar(path.clone()), builtins, 0)
+                        }
+                        Err(e) => env
+                            .errors
+                            .push(FabricDiscoverError::Io(path.clone(), e.to_string())),
+                    }
+                }
+            }
+        }
+        env.mods.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+        Ok(env)
+    }
+
+    fn load_dir(&mut self, dir: &Path, builtins: &FabricBuiltins) {
+        let manifest_path = dir.join(FABRIC_MOD_JSON);
+        let text = match fs::read_to_string(&manifest_path) {
+            Ok(t) => t,
+            Err(e) => {
+                self.errors.push(FabricDiscoverError::Io(
+                    manifest_path.clone(),
+                    e.to_string(),
+                ));
+                return;
+            }
+        };
+        let (metadata, manifest) = match Self::parse_manifest(&text, &manifest_path, builtins) {
+            Ok(v) => v,
+            Err(e) => {
+                self.errors.push(e);
+                return;
+            }
+        };
+        let mut all = Vec::new();
+        if let Err(e) = collect_dir_files(dir, dir, &mut all) {
+            self.errors
+                .push(FabricDiscoverError::Io(dir.to_path_buf(), e.to_string()));
+            return;
+        }
+        let mut recipes = Vec::new();
+        let mut asset_files = Vec::new();
+        let mut data_files = Vec::new();
+        for rel in &all {
+            if let Some(rest) = rel.strip_prefix("assets/") {
+                let _ = rest;
+                asset_files.push(rel.clone());
+                continue;
+            }
+            if let Some(rest) = rel.strip_prefix("data/") {
+                if let Some(path) = data_only_recipe_path(rest) {
+                    if let Ok(json) = fs::read_to_string(dir.join(rel)) {
+                        recipes.push(RecipeDecl {
+                            path,
+                            json,
+                            owner: manifest.id.clone(),
+                        });
+                        continue;
+                    }
+                }
+                data_files.push(rel.clone());
+            }
+        }
+        let mut missing = Vec::new();
+        for cfg in metadata.mixin_configs() {
+            let exists = all.iter().any(|rel| {
+                rel == &cfg
+                    || cfg
+                        .split_once(':')
+                        .map(|(ns, p)| rel == &format!("assets/{ns}/{p}"))
+                        .unwrap_or(false)
+            });
+            if !exists {
+                missing.push(cfg.clone());
+            }
+        }
+        if metadata.access_widener.is_some() {
+            if let Some(aw) = &metadata.access_widener {
+                if !all.iter().any(|rel| rel == aw) {
+                    self.warnings.push(format!(
+                        "{}: accessWidener file not found: {aw}",
+                        manifest.id
+                    ));
+                }
+            }
+        }
+        for cfg in &missing {
+            self.warnings.push(format!(
+                "{}: mixin config declared but not found: {cfg}",
+                manifest.id
+            ));
+        }
+        let nested = Self::nested_jar_entries_dir(dir, &metadata);
+        for entry in &nested {
+            let nested_path = dir.join(entry);
+            match fs::read(&nested_path) {
+                Ok(data) => {
+                    if entry_count_ok(entry) {
+                        self.load_jar(
+                            &nested_path,
+                            data,
+                            ModSource::NestedJar {
+                                jar: dir.to_path_buf(),
+                                entry: entry.clone(),
+                            },
+                            builtins,
+                            1,
+                        );
+                    }
+                }
+                Err(_) => self.errors.push(FabricDiscoverError::MissingNestedJar {
+                    jar: dir.to_path_buf(),
+                    entry: entry.clone(),
+                }),
+            }
+        }
+        let mixin_configs = metadata.mixin_configs();
+        let access_widener = metadata.access_widener.clone();
+        self.mods.push(FabricMod {
+            metadata,
+            manifest,
+            source: ModSource::Directory(dir.to_path_buf()),
+            path: dir.to_path_buf(),
+            recipes,
+            asset_files,
+            data_files,
+            mixin_configs,
+            missing_mixin_configs: missing,
+            access_widener,
+            nested_jars: nested,
+        });
+    }
+
+    fn load_jar(
+        &mut self,
+        jar_display: &Path,
+        data: Vec<u8>,
+        source: ModSource,
+        builtins: &FabricBuiltins,
+        depth: usize,
+    ) {
+        let archive = match ZipArchive::new(data) {
+            Ok(a) => a,
+            Err(e) => {
+                self.errors.push(FabricDiscoverError::Zip {
+                    path: jar_display.to_path_buf(),
+                    error: e,
+                });
+                return;
+            }
+        };
+        let text = match archive.read_str(FABRIC_MOD_JSON) {
+            Ok(Some(t)) => t,
+            Ok(None) => {
+                if depth == 0 {
+                    self.warnings.push(format!(
+                        "{}: no {FABRIC_MOD_JSON} (not a Fabric mod, skipped)",
+                        jar_display.display()
+                    ));
+                }
+                return;
+            }
+            Err(e) => {
+                self.errors.push(FabricDiscoverError::Zip {
+                    path: jar_display.to_path_buf(),
+                    error: e,
+                });
+                return;
+            }
+        };
+        let manifest_path = PathBuf::from(format!("{}!/{FABRIC_MOD_JSON}", jar_display.display()));
+        let (metadata, manifest) = match Self::parse_manifest(&text, &manifest_path, builtins) {
+            Ok(v) => v,
+            Err(e) => {
+                self.errors.push(e);
+                return;
+            }
+        };
+
+        let mut recipes = Vec::new();
+        let mut asset_files = Vec::new();
+        let mut data_files = Vec::new();
+        for name in archive.names() {
+            if name.starts_with("assets/") {
+                asset_files.push(name.to_string());
+            } else if let Some(rest) = name.strip_prefix("data/") {
+                if let Some(path) = data_only_recipe_path(rest) {
+                    match archive.read_str(name) {
+                        Ok(Some(json)) => {
+                            recipes.push(RecipeDecl {
+                                path,
+                                json,
+                                owner: manifest.id.clone(),
+                            });
+                            continue;
+                        }
+                        _ => continue,
+                    }
+                }
+                data_files.push(name.to_string());
+            }
+        }
+
+        let mut missing = Vec::new();
+        for cfg in metadata.mixin_configs() {
+            if !jar_has_config(&archive, &cfg) {
+                missing.push(cfg.clone());
+            }
+        }
+        for cfg in &missing {
+            self.warnings.push(format!(
+                "{}: mixin config declared but not found: {cfg}",
+                manifest.id
+            ));
+        }
+        if let Some(aw) = &metadata.access_widener {
+            if !archive.contains(aw) {
+                self.warnings.push(format!(
+                    "{}: accessWidener file not found: {aw}",
+                    manifest.id
+                ));
+            }
+        }
+
+        // 嵌套 jar：优先按 `jars` 字段；老模组没写 `jars` 时扫描 `META-INF/jars/*.jar`
+        let mut nested: Vec<String> = metadata.jars.clone();
+        if nested.is_empty() {
+            nested = archive
+                .names()
+                .filter(|n| {
+                    n.starts_with("META-INF/jars/") && n.ends_with(".jar") && !n[13..].contains('/')
+                })
+                .map(str::to_string)
+                .collect();
+        }
+        if depth < MAX_NESTED_DEPTH {
+            for entry in &nested {
+                match archive.read(entry) {
+                    Ok(Some(bytes)) => {
+                        let nested_display =
+                            PathBuf::from(format!("{}!/{entry}", jar_display.display()));
+                        // 存一份到临时目录不必要：错误/来源信息用路径字符串呈现
+                        self.load_nested(
+                            jar_display,
+                            entry,
+                            bytes,
+                            builtins,
+                            depth + 1,
+                            &nested_display,
+                        );
+                    }
+                    Ok(None) => {
+                        if metadata.jars.iter().any(|j| j == entry) {
+                            self.errors.push(FabricDiscoverError::MissingNestedJar {
+                                jar: jar_display.to_path_buf(),
+                                entry: entry.clone(),
+                            });
+                        }
+                    }
+                    Err(e) => self.errors.push(FabricDiscoverError::Zip {
+                        path: jar_display.to_path_buf(),
+                        error: e,
+                    }),
+                }
+            }
+        }
+
+        let mixin_configs = metadata.mixin_configs();
+        let access_widener = metadata.access_widener.clone();
+        self.mods.push(FabricMod {
+            metadata,
+            manifest,
+            source,
+            path: jar_display.to_path_buf(),
+            recipes,
+            asset_files,
+            data_files,
+            mixin_configs,
+            missing_mixin_configs: missing,
+            access_widener,
+            nested_jars: nested,
+        });
+    }
+
+    fn load_nested(
+        &mut self,
+        parent_jar: &Path,
+        entry: &str,
+        bytes: Vec<u8>,
+        builtins: &FabricBuiltins,
+        depth: usize,
+        display: &Path,
+    ) {
+        // 复用 load_jar，但来源记为 NestedJar 且保留父 jar 路径
+        let source = ModSource::NestedJar {
+            jar: parent_jar.to_path_buf(),
+            entry: entry.to_string(),
+        };
+        self.load_jar(display, bytes, source, builtins, depth);
+    }
+
+    fn nested_jar_entries_dir(dir: &Path, metadata: &FabricModJson) -> Vec<String> {
+        let mut entries = metadata.jars.clone();
+        if entries.is_empty() {
+            let jars_dir = dir.join("META-INF").join("jars");
+            if let Ok(rd) = fs::read_dir(&jars_dir) {
+                let mut names: Vec<String> = rd
+                    .filter_map(|e| e.ok())
+                    .filter(|e| {
+                        e.path()
+                            .extension()
+                            .is_some_and(|x| x.eq_ignore_ascii_case("jar"))
+                    })
+                    .filter_map(|e| e.file_name().to_str().map(|s| format!("META-INF/jars/{s}")))
+                    .collect();
+                names.sort();
+                entries = names;
+            }
+        }
+        entries
+    }
+
+    fn parse_manifest(
+        text: &str,
+        path: &Path,
+        builtins: &FabricBuiltins,
+    ) -> Result<(FabricModJson, Manifest), FabricDiscoverError> {
+        let metadata =
+            FabricModJson::parse(text).map_err(|error| FabricDiscoverError::InvalidMetadata {
+                path: path.to_path_buf(),
+                error,
+            })?;
+        let manifest = metadata.to_manifest(builtins).map_err(|error| {
+            FabricDiscoverError::InvalidMetadata {
+                path: path.to_path_buf(),
+                error,
+            }
+        })?;
+        Ok((metadata, manifest))
+    }
+
+    /// 某一侧可见的模组（对应 Fabric `environment`）。
+    pub fn mods_for_side(&self, side: Side) -> Vec<&FabricMod> {
+        self.mods
+            .iter()
+            .filter(|m| m.manifest.supports_side(side))
+            .collect()
+    }
+
+    /// 解析某一侧的依赖图（内置依赖 `minecraft/fabricloader/java/fabric-api` 已在转换时消解）。
+    pub fn resolve_for_side(&self, side: Side) -> Result<LoadPlan, Vec<GraphError>> {
+        let mods = self.mods_for_side(side);
+        let manifests: Vec<Manifest> = mods.iter().map(|m| m.manifest.clone()).collect();
+        let sources: BTreeMap<String, String> = mods
+            .iter()
+            .map(|m| (m.manifest.id.clone(), m.source.describe()))
+            .collect();
+        resolve(&manifests, None, &sources)
+    }
+
+    /// 把纯数据 Fabric 模组（`NativeSupport::DataOnly`）的配方注册进 `plan`。
+    /// 返回 (已注册模组 id, 配方条数)；含 Java 代码的模组会被跳过并记入 `skipped_jvm`。
+    pub fn register_data_only(
+        &self,
+        side: Side,
+        plan: &mut RegistryPlan,
+    ) -> Result<DataRegisterReport, RegistryError> {
+        let mut report = DataRegisterReport::default();
+        for m in self.mods_for_side(side) {
+            if !m.is_data_only() {
+                report.skipped_jvm.push(m.manifest.id.clone());
+                continue;
+            }
+            for r in &m.recipes {
+                plan.add_recipe(&r.owner, &r.path, &r.json)?;
+                report.recipes += 1;
+            }
+            report.registered_mods.push(m.manifest.id.clone());
+        }
+        Ok(report)
+    }
+
+    /// 全部数据模组配方（不区分侧，供宿主按需组包）。
+    pub fn data_only_recipes(&self) -> Vec<RecipeDecl> {
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        for m in &self.mods {
+            if !m.is_data_only() {
+                continue;
+            }
+            for r in &m.recipes {
+                if seen.insert((r.owner.clone(), r.path.clone())) {
+                    out.push(r.clone());
+                }
+            }
+        }
+        out
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DataRegisterReport {
+    pub registered_mods: Vec<String>,
+    pub skipped_jvm: Vec<String>,
+    pub recipes: usize,
+}
+
+fn entry_count_ok(entry: &str) -> bool {
+    // 路径穿越防护：拒绝绝对路径或 `..`
+    !entry.starts_with('/') && !entry.split('/').any(|s| s == "..")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::version::VersionReq;
+
+    #[test]
+    fn recipe_paths_follow_data_pack_layout() {
+        assert_eq!(
+            data_only_recipe_path("demo/recipe/crafting/foo.json").as_deref(),
+            Some("demo:recipe/crafting/foo.json")
+        );
+        assert_eq!(data_only_recipe_path("demo/loot_table/x.json"), None);
+        assert_eq!(data_only_recipe_path("demo/recipe/x.json.bak"), None);
+    }
+
+    #[test]
+    fn version_req_wildcards_from_fabric_deps_parse() {
+        let req = VersionReq::parse(">=1.2.0, <1.3.0 || >=2.0.0, <2.1.0").unwrap();
+        assert!(req.matches(&crate::version::Version::parse("1.2.5").unwrap()));
+        assert!(!req.matches(&crate::version::Version::parse("1.3.0").unwrap()));
+    }
+}
