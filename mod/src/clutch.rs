@@ -6,7 +6,8 @@
 //! - 空手右键切换「接合 / 断开」：接合时 `kinetic.rs` 的能力回调返回
 //!   `KineticNode::shaft(axis)`（传动杆，不耗应力），断开时返回 `None`（不在任何网络里，
 //!   两端网络被切断）；
-//! - 原版离合器由红石信号控制，这里因红石 API 暂缺先改成手点开关（见 `docs/HORIZON-GAPS.md`）。
+//! - 红石信号（`level.best_neighbor_signal` > 0）时强制断开（同 Create 原版：通电断开），
+//!   同时保留空手右键手动切换（原版没有手动开关，这里方便测试）。
 
 use mod_api::{
     AttachmentCodec, AttachmentError, AttachmentType, BlockEntityPart, BlockEntityPartState,
@@ -27,7 +28,8 @@ pub struct ClutchState {
 static CLUTCH_STATE: AttachmentType<ClutchState> = AttachmentType {
     namespace: "create_horizon",
     name: "clutch_engaged",
-    default: || ClutchState::default(),
+    // 原版离合器默认接合，通电才断开
+    default: || ClutchState { engaged: true },
     codec: Some(AttachmentCodec {
         encode: |state| {
             Ok([("engaged".into(), Tag::Int(if state.engaged { 1 } else { 0 }))].into())

@@ -2,19 +2,20 @@
 //!
 //! 行为（简化版，对照 Create `ChuteBlockEntity`）：
 //! - 单槽容器（`block_container`，六个面都可放入/取出）；
-//! - 每 tick 检查槽里有没有物品、下方一格是不是空气：是空气就把物品以掉落物形式
-//!   从下方弹出（`LevelRef::pop_resource`），清空槽位；
-//! - 更完整的 Create 行为（红石信号锁住滑槽、向下自动接入容器）需要红石/容器互操作 API，
-//!   见 `docs/HORIZON-GAPS.md`。
+//! - 红石信号（`level.best_neighbor_signal` > 0）时锁住不吐；
+//! - 每 tick 检查槽里有没有物品：先尝试用 `level.capability(host, &ITEMS, 下方, Some(Up))`
+//!   找下方容器，在 `host.transaction` 里 `insert_any` 送进去；下方不是容器且是空气时
+//!   用 `LevelRef::pop_resource` 把物品从下方弹出并清槽。
 
 use mod_api::{
-    BlockEntityPart, BlockEntityTickEvent, BlockPart, HostBlockStates, Registrar, ServerHost,
+    BlockEntityPart, BlockEntityTickEvent, BlockPart, Direction, Host, HostBlockStates,
+    HostTransaction, ItemResource, Registrar, ServerHost, ITEMS,
 };
 
 /// 滑槽的方块 id（与 `kinetic.rs` 的声明一致）。
 pub const CHUTE: &str = "create:chute";
 
-/// 滑槽 Part：只做「下方是空气 → 弹出物品」这一段。
+/// 滑槽 Part：下方是容器就送进去，是空气就弹出。
 pub struct ChutePart;
 
 #[mod_api::horizon_part]
@@ -32,7 +33,31 @@ impl BlockEntityPart for ChutePart {
             return;
         };
 
-        // 下方是空气才弹出；其他方块（容器/实体方块）暂时不动
+        // 红石信号锁住滑槽
+        if level.best_neighbor_signal(host, pos).unwrap_or(0) > 0 {
+            return;
+        }
+
+        // 1) 下方是容器：尝试塞进去（下方容器的上面这一侧）
+        if let Some(target) = level.capability(host, &ITEMS, below, Some(Direction::Up)) {
+            let resource = ItemResource::of(&stack);
+            let want = stack.count();
+            let moved = host
+                .transaction(|host, tx| target.insert_any(host, tx, &resource, want))
+                .unwrap_or(0);
+            if moved > 0 {
+                if moved >= stack.count() {
+                    if let Some(slot) = event.entity.items.first_mut() {
+                        *slot = None;
+                    }
+                } else if let Some(slot) = event.entity.items.first_mut().and_then(|s| s.as_mut()) {
+                    let _ = slot.set_count(stack.count() - moved);
+                }
+            }
+            return;
+        }
+
+        // 2) 下方是空气才弹出
         let below_is_air = level
             .block_state(host, below)
             .map(|state| host.block_states().is_air(state).unwrap_or(false))

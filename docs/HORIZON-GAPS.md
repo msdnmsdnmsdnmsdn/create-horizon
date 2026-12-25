@@ -77,3 +77,10 @@
 - 读世界方块状态：`LevelRef::block_state(&dyn Host, pos) -> Option<BlockState>`（不是 `host.level_block_state`，那是 `#[access(WorldOnly)]` 内部方法）。
 - 判断空气：`host.block_states().is_air(state) -> Option<bool>`（`HostBlockStates` trait 必须在作用域内）。
 - 弹出掉落物：`LevelRef::pop_resource(&mut dyn ServerHost, pos, ItemStack) -> Result<Option<EntityRef>, StackWriteError>`。
+
+## 六、2026-12-26 复查：之前以为缺的 API 其实有（已用上）
+
+- **红石信号**：`LevelRef::best_neighbor_signal(host, pos) -> Option<i32>` / `has_neighbor_signal(host, pos) -> bool` / `signal(host, pos, dir)`（`host/levels.rs`，都是 `#[access(WorldOnly)]`，经生成的方法调用）。已用于离合器通电断开、滑槽/漏斗红石锁。
+- **跨容器物品搬运**：`level.capability(host, &ITEMS, pos, side)` 取方块实体的物品处理器（`Capability<dyn ResourceHandler<ItemResource>>`，按漏斗规则看各面）；`host.transaction(|host, tx| ...)` + `ResourceHandler::extract/insert/insert_any/size/resource/amount` + `move_resources(host, &from, &to, filter, max, tx)` 事务式搬运。注意：**方块实体在自己 tick 期间没有 capability**，要操作自己的槽只能在 tick 事件给的 `event.entity.items` 上改，另一端才走 capability。已用于滑槽送下方容器、漏斗上吸下送。
+- **流体**：`FLUIDS` 能力 + `fluid_util`（`interact_with_handler` 等）存在，流体配方/储罐理论上可做，只是还没排期。
+- 依然缺/难：contraption（移动多方块结构）、列车实体、菜单 GUI（`menu`）、客户端同步的转速/角度渲染（要自己 sync 附件 + `block_entity_submit`）、自定义方块形状/多格碰撞、Ponder。

@@ -18,5 +18,6 @@
   "block.create.mechanical_drill": "Mechanical Drill",
   "item.create.andesite_casing": "Andesite Casing",
   "block.create.mechanical_saw": "Mechanical Saw",
-  "block.create.clutch": "Clutch"
+  "block.create.clutch": "Clutch",
+  "block.create.funnel": "Funnel"
 }

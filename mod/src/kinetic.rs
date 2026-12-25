@@ -22,7 +22,7 @@
 //! | `create:mechanical_mixer` | `shaft(axis).consuming(8)` | 机械搅拌器：消耗 8 SU/RPM，放在工作盆上方时驱动 `mixing.rs` 的 `create:mixing` 配方 |
 //! | `create:mechanical_drill` | `shaft(axis).consuming(8)` | 机械钻头：消耗 8 SU/RPM，按 `facing` 破坏并掉落正前方方块（`drill.rs`，模板 `carved_pumpkin`） |
 //! | `create:mechanical_saw` | `shaft(axis).consuming(8)` | 机械锯：消耗 8 SU/RPM，按 `facing` 对正前方一格内的实体造成伤害（`saw.rs`，模板 `carved_pumpkin`） |
-//! | `create:clutch` | 接合 `shaft(axis)` / 断开 `None` | 离合器：空手右键切换（`clutch.rs`），断开时切断两端网络 |
+//! | `create:clutch` | 接合 `shaft(axis)` / 断开 `None` | 离合器：红石通电或空手右键断开（`clutch.rs`），断开时切断两端网络 |
 //!
 //! 待做（下一步）：
 //! - 大齿轮占 2×2 格（需要多方块/形状与碰撞）；
@@ -56,8 +56,10 @@ pub const CHUTE: &str = "create:chute";
 pub const MECHANICAL_DRILL: &str = "create:mechanical_drill";
 /// 机械锯（P2 第五台加工机，逻辑见 `saw.rs`）。
 pub const MECHANICAL_SAW: &str = "create:mechanical_saw";
-/// 离合器（P1 传动件，手点切换接合/断开，逻辑见 `clutch.rs`）。
+/// 离合器（P1 传动件，红石/手点切换接合断开，逻辑见 `clutch.rs`）。
 pub const CLUTCH: &str = "create:clutch";
+/// 漏斗（P3 物流第三件，上吸下送，逻辑见 `funnel.rs`）。
+pub const FUNNEL: &str = "create:funnel";
 
 /// 创造马达输出转速（RPM）。
 pub const CREATIVE_MOTOR_RPM: f32 = 64.0;
@@ -84,7 +86,7 @@ pub const SAW_IMPACT: f32 = 8.0;
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 14] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 15] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -97,6 +99,7 @@ pub const DECLARED_BLOCKS: [(&str, &str); 14] = [
     (DEPOT, "minecraft:stone"),
     (BASIN, "minecraft:stone"),
     (CHUTE, "minecraft:stone"),
+    (FUNNEL, "minecraft:stone"),
     // 钻头需要水平朝向 facing 属性，用只有 facing 的原版模板
     (MECHANICAL_DRILL, "minecraft:carved_pumpkin"),
     (MECHANICAL_SAW, "minecraft:carved_pumpkin"),
@@ -120,6 +123,11 @@ fn axis_of(host: &dyn ServerHost, state: mod_api::BlockState) -> Direction {
         Ok(Some("z")) => Direction::South,
         _ => Direction::Up,
     }
+}
+
+/// 能力回调里拿当前维度关卡（`host.dimension()` 是 `&'static str`）。
+fn host_level(host: &mut dyn ServerHost) -> Option<mod_api::LevelRef> {
+    host.level(host.dimension())
 }
 
 /// 把方块状态的 `facing` 属性（north/south/east/west/up/down）解析成方向，缺省 North。
@@ -181,12 +189,16 @@ pub fn register(r: &mut dyn Registrar) {
         let axis = facing_axis(host, state);
         Some(fixed(KineticNode::shaft(axis).consuming(SAW_IMPACT)))
     });
-    // 离合器：接合时等价于一根传动杆，断开时回答 None（不加入任何网络）
+    // 离合器：接合时等价于一根传动杆，断开（红石通电或手动断开）时回答 None
     r.block_capability(&KINETIC, &clutch, |host, _side, state, be| {
-        let engaged = be
-            .map(|entity| crate::clutch::is_engaged(host, entity))
-            .unwrap_or(false);
-        if !engaged {
+        let Some(entity) = be else { return None };
+        // 红石信号优先：通电即断开（GetBestNeighborSignal，活塞/发射器同款读法）
+        if let (Some(pos), Some(level)) = (entity.position(host), host_level(host)) {
+            if level.best_neighbor_signal(host, pos).unwrap_or(0) > 0 {
+                return None;
+            }
+        }
+        if !crate::clutch::is_engaged(host, entity) {
             return None;
         }
         let axis = axis_of(host, state);

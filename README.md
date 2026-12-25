@@ -33,7 +33,7 @@ create-horizon/
 │   ├── Cargo.toml
 │   ├── src/
 │   │   ├── lib.rs            ← Hooks：blocks 声明 + register 能力
-│   │   ├── kinetic.rs        ← 已接入内置 horizon:kinetic 网络的方块（5 动力件 + 压印机 + 研磨机 + 搅拌器；另声明置物台/工作盆/滑槽；钻头/锯按 facing 挂轴向；离合器按状态动态接/断）
+│   │   ├── kinetic.rs        ← 已接入内置 horizon:kinetic 网络的方块（5 动力件 + 压印机 + 研磨机 + 搅拌器；另声明置物台/工作盆/滑槽/漏斗；钻头/锯按 facing 挂轴向；离合器按红石/状态动态接断）
 │   │   ├── crank.rs          ← 手摇曲柄右键驱动（短时 32 RPM）
 │   │   ├── stress.rs         ← 应力（占位，内置网络已含应力汇总）
 │   │   ├── processing.rs     ← 加工机（机械压印机：2 槽容器 + 进度 + `create:pressing` 数据驱动配方）
@@ -41,6 +41,7 @@ create-horizon/
 │   │   ├── mixing.rs         ← 工作盆 + 机械搅拌器（18 槽容器 + `create:mixing` 多成分配方）
 │   │   ├── logistics.rs      ← 物流（已接入：置物台 `create:depot` 单槽容器）
 │   │   ├── chute.rs          ← 滑槽 `create:chute`（单槽容器 + 下方空气时弹出物品）
+│   │   ├── funnel.rs         ← 漏斗 `create:funnel`（ITEMS 能力跨容器上吸下送 + 红石停用）
 │   │   ├── drill.rs          ← 机械钻头 `create:mechanical_drill`（按 facing 采掘正前方方块）
 │   │   ├── saw.rs            ← 机械锯 `create:mechanical_saw`（按 facing 伤害正前方一格实体）
 │   │   ├── clutch.rs         ← 离合器 `create:clutch`（空手右键切换接合/断开，断开时不加入动能网络）

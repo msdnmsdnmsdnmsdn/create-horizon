@@ -1,6 +1,6 @@
 # 测试指南（自测用）
 
-> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（14 个方块 / 6 个物品 / 64 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
+> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（15 个方块 / 6 个物品 / 65 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
 
 ## 一、拿构建产物（.hmod）
 
@@ -9,7 +9,7 @@
 3. 页面底部 **Artifacts** 里下载 `create-horizon-hmod`（zip，里面是一个 `.hmod` 文件）。
 4. 把 `.hmod` 放进 Horizon 的模组目录（和 Horizon 其它 mod 一样加载），开一个世界。
 
-## 二、方块清单与测试点（14 个）
+## 二、方块清单与测试点（15 个）
 
 > 所有方块/物品目前都用原版模板材质占位（`README.md` 有说明），外形不对是预期现象。
 
@@ -21,7 +21,7 @@
 | `create:large_cogwheel` | oak_log | 简化成单格齿轮，factor 2（大↔小 1:2） |
 | `create:creative_motor` | oak_log | 产 64 RPM、应力容量 1e9（等价无限） |
 | `create:hand_crank` | oak_log | 空手右键输出 32 RPM / 8 应力，持续 60 tick（3 秒） |
-| `create:clutch` | oak_log | 空手右键切换接合/断开；断开时不加入网络，切断两端 |
+| `create:clutch` | oak_log | 默认接合；红石信号（拉杆/红石块贴着）通电即断开，也可空手右键手动切换 |
 
 ### P2 加工机（加工逻辑在各自的 `mod/src/*.rs`）
 | 方块 | 模板 | 行为 / 怎么测 |
@@ -37,14 +37,15 @@
 | 方块 | 模板 | 行为 / 怎么测 |
 |---|---|---|
 | `create:depot` | stone | 单槽容器（`ITEMS` 能力，六个面都可存取） |
-| `create:chute` | stone | 单槽容器；下方一格是空气时把槽内物品从下方弹出（`pop_resource`） |
+| `create:chute` | stone | 单槽容器；下方是容器（箱子/熔炉/置物台/工作盆等）就把物品送进去，下方是空气则弹出；红石信号锁住 |
+| `create:funnel` | stone | 单槽容器；槽空时从上方容器抽一组，槽有物品时送进下方容器或向下掉出；红石信号停用 |
 
 ## 三、物品（6 个，均在 `Hooks::items` 用原版物品做模板）
 
 `create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`
 
-## 四、配方（64 条，全在 `mod/data/create/recipe/`）
-- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、离合器、机械钻头、机械锯、安山合金、安山机壳（10 条，按 Create 原版改 `c:` tag 为具体原版物品）
+## 四、配方（65 条，全在 `mod/data/create/recipe/`）
+- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳（11 条，按 Create 原版改 `c:` tag 为具体原版物品；漏斗配方为简化版）
 - `pressing/`：铁板、金板、铜板/铜锭、甘蔗→纸、草方块→土径（5 条）
 - `milling/`：原版 47 条
 - `mixing/`：安山岩 + 铁粒 → 安山合金（1 条；含流体的搅拌配方未导入）
@@ -53,7 +54,6 @@
 - 全部 `menu: None`：机器没有 GUI，只能靠漏斗/置物台/手动交互；
 - 无客户端同步/旋转动画、无护目镜 HUD、无音效粒子；
 - 方块形状与贴图都是原版占位（axis/facing 的 blockstate 已配好旋转）；
-- 无红石：离合器/滑槽手动控制；
-- 无跨容器物品转移 API：漏斗、传送带、机械臂未做；
+- 无传送带、机械臂（但跨容器搬运已可用：漏斗/滑槽都走 `ITEMS` 能力）；
 - 无 contraption（轴承/活塞/矿车结构）、无列车、无流体（含流体配方跳过）、无装备/工具、无 Ponder；
 - 完整 Create 还差约 174 个方块与配套方块实体/渲染器，见 `ROADMAP.md` 与 `docs/INVENTORY.md`。
