@@ -32,6 +32,7 @@ mod logistics;
 mod milling;
 mod mixing;
 mod ponder;
+mod saw;
 mod processing;
 mod stress;
 
@@ -70,5 +71,6 @@ impl Hooks for Mod {
         logistics::register(r);
         chute::register(r);
         drill::register(r);
+        saw::register(r);
     }
 }

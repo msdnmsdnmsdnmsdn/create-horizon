@@ -21,6 +21,7 @@
 //! | `create:millstone` | `shaft(axis).consuming(8)` | 研磨机：消耗 8 SU/RPM，配合 `milling.rs` 的 `create:milling` 配方 |
 //! | `create:mechanical_mixer` | `shaft(axis).consuming(8)` | 机械搅拌器：消耗 8 SU/RPM，放在工作盆上方时驱动 `mixing.rs` 的 `create:mixing` 配方 |
 //! | `create:mechanical_drill` | `shaft(axis).consuming(8)` | 机械钻头：消耗 8 SU/RPM，按 `facing` 破坏并掉落正前方方块（`drill.rs`，模板 `carved_pumpkin`） |
+//! | `create:mechanical_saw` | `shaft(axis).consuming(8)` | 机械锯：消耗 8 SU/RPM，按 `facing` 对正前方一格内的实体造成伤害（`saw.rs`，模板 `carved_pumpkin`） |
 //!
 //! 待做（下一步）：
 //! - 大齿轮占 2×2 格（需要多方块/形状与碰撞）；
@@ -52,6 +53,8 @@ pub const MECHANICAL_MIXER: &str = "create:mechanical_mixer";
 pub const CHUTE: &str = "create:chute";
 /// 机械钻头（P2 第四台加工机，逻辑见 `drill.rs`）。
 pub const MECHANICAL_DRILL: &str = "create:mechanical_drill";
+/// 机械锯（P2 第五台加工机，逻辑见 `saw.rs`）。
+pub const MECHANICAL_SAW: &str = "create:mechanical_saw";
 
 /// 创造马达输出转速（RPM）。
 pub const CREATIVE_MOTOR_RPM: f32 = 64.0;
@@ -71,12 +74,14 @@ pub const MILL_IMPACT: f32 = 8.0;
 pub const MIXER_IMPACT: f32 = 8.0;
 /// 机械钻头的应力消耗（Create 里钻头是 8 SU / RPM）。
 pub const DRILL_IMPACT: f32 = 8.0;
+/// 机械锯的应力消耗（Create 里锯子是 8 SU / RPM）。
+pub const SAW_IMPACT: f32 = 8.0;
 
 /// 声明到世界的方块（`Hooks::blocks` 里逐条 `Block::new(id, template)`）。
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 12] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 13] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -91,6 +96,7 @@ pub const DECLARED_BLOCKS: [(&str, &str); 12] = [
     (CHUTE, "minecraft:stone"),
     // 钻头需要水平朝向 facing 属性，用只有 facing 的原版模板
     (MECHANICAL_DRILL, "minecraft:carved_pumpkin"),
+    (MECHANICAL_SAW, "minecraft:carved_pumpkin"),
 ];
 
 /// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。
@@ -148,6 +154,7 @@ pub fn register(r: &mut dyn Registrar) {
     let mill: BlockKey = r.block_key(MILLSTONE);
     let mixer: BlockKey = r.block_key(MECHANICAL_MIXER);
     let drill: BlockKey = r.block_key(MECHANICAL_DRILL);
+    let saw: BlockKey = r.block_key(MECHANICAL_SAW);
 
     r.block_capability(&KINETIC, &press, |host, _side, state, _be| {
         let axis = axis_of(host, state);
@@ -164,6 +171,10 @@ pub fn register(r: &mut dyn Registrar) {
     r.block_capability(&KINETIC, &drill, |host, _side, state, _be| {
         let axis = facing_axis(host, state);
         Some(fixed(KineticNode::shaft(axis).consuming(DRILL_IMPACT)))
+    });
+    r.block_capability(&KINETIC, &saw, |host, _side, state, _be| {
+        let axis = facing_axis(host, state);
+        Some(fixed(KineticNode::shaft(axis).consuming(SAW_IMPACT)))
     });
 
     r.block_capability(&KINETIC, &shaft, |host, _side, state, _be| {
