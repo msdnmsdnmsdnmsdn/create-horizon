@@ -4,5 +4,6 @@
   "block.create.large_cogwheel": "大齿轮",
   "block.create.creative_motor": "创造马达",
   "block.create.hand_crank": "手摇曲柄",
-  "block.create.mechanical_press": "机械压印机"
+  "block.create.mechanical_press": "机械压印机",
+  "item.create.iron_sheet": "铁板"
 }

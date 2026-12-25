@@ -3,16 +3,17 @@
 //! 推进顺序见仓库根目录 `ROADMAP.md`：
 //! P0 内容搬运 → P1 动力核心 → P2 加工机 → P3 物流 → P4 动态结构 → P5 列车/红石/装备 → P6 Ponder。
 //!
-//! 当前已接入（P1 第一片）：
+//! 当前已接入：
 //! - `Hooks::blocks`：用代码声明 6 个动力方块（传动杆、小/大齿轮、创造马达、手摇曲柄、压印机占位）；
-//! - `Hooks::register`：给它们挂 `horizon:kinetic` 能力，直接复用 Horizon 内置的转速网络
-//!   （`mod_api::KINETIC` / `FixedKineticHandler`）。
+//! - `Hooks::items`：声明物品 `create:iron_sheet`（压印机产物）；
+//! - `Hooks::register`：给动力方块挂 `horizon:kinetic` 能力（复用 Horizon 内置转速网络），
+//!   给机械压印机挂容器（2 槽）+ `MechanicalPressPart`（进度状态 + tick 压印铁锭→铁板）。
 //!
 //! 写更多代码前先读 Horizon 文档 `docs/modding/src/start/writing-hooks.md` 与
 //! `concepts/parts/block-entity-types.md`，并用 `cargo horizon-mod hooks <关键字>`
 //! 查当前 build 实际存在的钩子（API 迭代很快）。
 
-use mod_api::{self, BlocksEvent, Hooks, RegistrationContext, Registrar};
+use mod_api::{self, BlocksEvent, Hooks, Item, ItemsEvent, RegistrationContext, Registrar};
 
 mod contraptions;
 mod kinetic;
@@ -31,8 +32,17 @@ impl Hooks for Mod {
         kinetic::declare_blocks(event);
     }
 
+    /// 用代码声明模组物品（模板 + 覆盖项）。
+    fn items(&self, _: &RegistrationContext, event: &mut ItemsEvent<'_>) {
+        // 压印机产物：贴图/行为先复制原版铁锭
+        event
+            .items
+            .push(Item::new(processing::OUTPUT_ITEM, "minecraft:iron_ingot"));
+    }
+
     /// 注册能力：给动力方块挂速度/应力网络节点。
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         kinetic::register(r);
+        processing::register(r);
     }
 }
