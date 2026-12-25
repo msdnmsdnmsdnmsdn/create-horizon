@@ -5,7 +5,7 @@
 //!
 //! 当前已接入：
 //! - `Hooks::blocks`：用代码声明 11 个方块（传动杆、小/大齿轮、创造马达、手摇曲柄、压印机、研磨机、搅拌器 + 置物台、工作盆、滑槽）；
-//! - `Hooks::items`：声明物品 `create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`；
+//! - `Hooks::items`：声明物品 `create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`，以及粉碎/洗矿/黄铜链的 `crushed_raw_*`、`experience_nugget`、`zinc_ingot`/`zinc_nugget`/`raw_zinc`、`brass_ingot`/`brass_nugget`/`brass_sheet`；
 //! - `Hooks::register`：给动力方块挂 `horizon:kinetic` 能力（复用 Horizon 内置转速网络），
 //!   注册自定义配方类型 `create:pressing`（`data/create/recipe/pressing/*.json`），
 //!   给手摇曲柄挂 `HandCrankPart`（空手右键摇动 → 60 tick 输出 32 RPM，`crank.rs`）；
@@ -37,6 +37,7 @@ mod milling;
 mod mixing;
 mod ponder;
 mod saw;
+mod crushing;
 mod processing;
 mod stress;
 mod tunnel;
@@ -63,6 +64,18 @@ impl Hooks for Mod {
             ("create:andesite_casing", "minecraft:oak_planks"),
             ("create:propeller", "minecraft:iron_ingot"),
             ("create:copper_casing", "minecraft:copper_ingot"),
+            // 粉碎机产物 / 洗矿产物 / 锌与黄铜链物品（模板沿用原版近似物品的贴图与属性）
+            ("create:crushed_raw_iron", "minecraft:raw_iron"),
+            ("create:crushed_raw_gold", "minecraft:raw_gold"),
+            ("create:crushed_raw_copper", "minecraft:raw_copper"),
+            ("create:crushed_raw_zinc", "minecraft:raw_iron"),
+            ("create:experience_nugget", "minecraft:gold_nugget"),
+            ("create:raw_zinc", "minecraft:raw_iron"),
+            ("create:zinc_ingot", "minecraft:iron_ingot"),
+            ("create:zinc_nugget", "minecraft:iron_nugget"),
+            ("create:brass_ingot", "minecraft:copper_ingot"),
+            ("create:brass_nugget", "minecraft:gold_nugget"),
+            ("create:brass_sheet", "minecraft:copper_ingot"),
         ] {
             event.items.push(Item::new(id, template));
         }
@@ -84,5 +97,6 @@ impl Hooks for Mod {
         fan::register(r);
         ejector::register(r);
         tunnel::register(r);
+        crushing::register(r);
     }
 }
