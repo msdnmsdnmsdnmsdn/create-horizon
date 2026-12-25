@@ -50,21 +50,19 @@ impl Version {
             Some((a, b)) => (a, Some(b.to_string())),
             None => (core_and_pre, None),
         };
+        // 允许简写 `1` / `1.2`（缺的补 0），和 npm/Forge 的版本写法一致
         let parts: Vec<&str> = core.split('.').collect();
-        if parts.len() != 3 {
-            return Err(VersionError(format!("expected major.minor.patch, got {text}")));
+        if parts.is_empty() || parts.len() > 3 {
+            return Err(VersionError(format!("expected major[.minor[.patch]], got {text}")));
         }
         let num = |s: &str| -> Result<u64, VersionError> {
             s.parse::<u64>()
                 .map_err(|_| VersionError(format!("not a number: {s}")))
         };
-        Ok(Version {
-            major: num(parts[0])?,
-            minor: num(parts[1])?,
-            patch: num(parts[2])?,
-            pre,
-            build,
-        })
+        let major = num(parts[0])?;
+        let minor = if parts.len() > 1 { num(parts[1])? } else { 0 };
+        let patch = if parts.len() > 2 { num(parts[2])? } else { 0 };
+        Ok(Version { major, minor, patch, pre, build })
     }
 
     fn cmp_pre(a: &Option<String>, b: &Option<String>) -> Ordering {
@@ -136,11 +134,12 @@ pub struct Comparator {
     pub version: Option<Version>,
 }
 
-/// 逗号分隔的多个比较条件（AND）。`*` / 空串表示任意版本。
+/// 依赖范围：`||` 分隔多个备选，每个备选内部是逗号分隔的 AND 条件。
+/// 例：`>=1.0.0, <2.0.0 || ^3.1.0`、`*`、`^1.2.3`。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VersionReq {
     pub raw: String,
-    pub comparators: Vec<Comparator>,
+    pub alternatives: Vec<Vec<Comparator>>,
 }
 
 impl VersionReq {
@@ -149,55 +148,58 @@ impl VersionReq {
         if raw.is_empty() || raw == "*" {
             return Ok(VersionReq {
                 raw,
-                comparators: vec![Comparator {
+                alternatives: vec![vec![Comparator {
                     op: Op::Any,
                     version: None,
-                }],
+                }]],
             });
         }
-        let mut out = Vec::new();
-        for part in raw.split(',') {
-            let part = part.trim();
-            if part.is_empty() {
-                continue;
+        let mut alternatives = Vec::new();
+        for alt in raw.split("||") {
+            let mut out = Vec::new();
+            for part in alt.split(',') {
+                let part = part.trim();
+                if part.is_empty() {
+                    continue;
+                }
+                let (op, rest) = if let Some(r) = part.strip_prefix(">=") {
+                    (Op::Ge, r)
+                } else if let Some(r) = part.strip_prefix("<=") {
+                    (Op::Le, r)
+                } else if let Some(r) = part.strip_prefix('>') {
+                    (Op::Gt, r)
+                } else if let Some(r) = part.strip_prefix('<') {
+                    (Op::Lt, r)
+                } else if let Some(r) = part.strip_prefix('=') {
+                    (Op::Eq, r)
+                } else if let Some(r) = part.strip_prefix('^') {
+                    (Op::Caret, r)
+                } else if let Some(r) = part.strip_prefix('~') {
+                    (Op::Tilde, r)
+                } else if part == "*" {
+                    (Op::Any, "")
+                } else {
+                    (Op::Eq, part)
+                };
+                let version = if op == Op::Any {
+                    None
+                } else {
+                    Some(Version::parse(rest.trim())?)
+                };
+                out.push(Comparator { op, version });
             }
-            let (op, rest) = if let Some(r) = part.strip_prefix(">=") {
-                (Op::Ge, r)
-            } else if let Some(r) = part.strip_prefix("<=") {
-                (Op::Le, r)
-            } else if let Some(r) = part.strip_prefix('>') {
-                (Op::Gt, r)
-            } else if let Some(r) = part.strip_prefix('<') {
-                (Op::Lt, r)
-            } else if let Some(r) = part.strip_prefix('=') {
-                (Op::Eq, r)
-            } else if let Some(r) = part.strip_prefix('^') {
-                (Op::Caret, r)
-            } else if let Some(r) = part.strip_prefix('~') {
-                (Op::Tilde, r)
-            } else if part == "*" {
-                (Op::Any, "")
-            } else {
-                (Op::Eq, part)
-            };
-            let version = if op == Op::Any {
-                None
-            } else {
-                Some(Version::parse(rest.trim())?)
-            };
-            out.push(Comparator { op, version });
+            if out.is_empty() {
+                return Err(VersionError(format!("empty requirement alternative: {raw}")));
+            }
+            alternatives.push(out);
         }
-        if out.is_empty() {
-            return Err(VersionError(format!("empty requirement: {raw}")));
-        }
-        Ok(VersionReq {
-            raw,
-            comparators: out,
-        })
+        Ok(VersionReq { raw, alternatives })
     }
 
     pub fn matches(&self, v: &Version) -> bool {
-        self.comparators.iter().all(|c| Self::matches_one(c, v))
+        self.alternatives
+            .iter()
+            .any(|alt| alt.iter().all(|c| Self::matches_one(c, v)))
     }
 
     fn matches_one(c: &Comparator, v: &Version) -> bool {
@@ -249,7 +251,9 @@ mod tests {
         assert!(v("1.2.3-alpha") < v("1.2.3"));
         assert!(v("2.0.0") > v("1.99.99"));
         assert_eq!(v("1.0.0+build.5"), v("1.0.0"));
-        assert!(Version::parse("1.2").is_err());
+        assert_eq!(v("1.2"), v("1.2.0"));
+        assert!(Version::parse("").is_err());
+        assert!(Version::parse("a.b.c").is_err());
     }
 
     #[test]
@@ -262,5 +266,8 @@ mod tests {
         assert!(VersionReq::parse("~1.2.3").unwrap().matches(&v("1.2.9")));
         assert!(!VersionReq::parse("~1.2.3").unwrap().matches(&v("1.3.0")));
         assert!(VersionReq::parse("=1.0.0").unwrap().matches(&v("1.0.0")));
+        assert!(VersionReq::parse("~1.0 || >=2.0.0").unwrap().matches(&v("1.0.5")));
+        assert!(VersionReq::parse("~1.0 || >=2.0.0").unwrap().matches(&v("2.1.0")));
+        assert!(!VersionReq::parse("~1.0 || >=2.0.0").unwrap().matches(&v("1.2.0")));
     }
 }

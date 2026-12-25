@@ -5,7 +5,8 @@ use crate::bridge::{LogLevel, ModHostBridge};
 use crate::events::EventBus;
 use crate::graph::{resolve, GraphError, LoadPlan};
 use crate::manifest::{Manifest, ManifestError, MANIFEST_FILE};
-use crate::registry::RegistryPlan;
+use crate::modlist::ModList;
+use crate::registry::{RecipeDecl, RegistryPlan};
 use crate::version::Version;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -42,6 +43,8 @@ pub struct DiscoveredMod {
     pub dir: PathBuf,
     /// 清单文件路径
     pub manifest_path: PathBuf,
+    /// 从 `<dir>/data/<ns>/recipe/**.json` 扫出来的配方文件（数据包式内容，加载时自动进暂存表）
+    pub recipes: Vec<RecipeDecl>,
 }
 
 #[derive(Debug)]
@@ -61,6 +64,59 @@ impl std::fmt::Display for DiscoverError {
 
 impl std::error::Error for DiscoverError {}
 
+/// 递归收集 `dir` 下所有 `.json` 文件（相对 `root` 的路径，用 `/` 分隔）。
+fn collect_json(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), DiscoverError> {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(DiscoverError::Io(dir.to_path_buf(), e.to_string())),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| DiscoverError::Io(dir.to_path_buf(), e.to_string()))?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_json(root, &path, out)?;
+        } else if path.extension().is_some_and(|e| e == "json") {
+            if let Ok(rel) = path.strip_prefix(root) {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 扫描模组目录里的数据包配方：`data/<namespace>/recipe/**.json`，
+/// 暂存路径写成 `recipe/<...>`（与 Horizon 数据包相对路径一致），归 `owner` 所有。
+fn scan_bundle_recipes(owner: &str, dir: &Path) -> Result<Vec<RecipeDecl>, DiscoverError> {
+    let data_dir = dir.join("data");
+    let mut out = Vec::new();
+    if !data_dir.is_dir() {
+        return Ok(out);
+    }
+    let mut rels = Vec::new();
+    collect_json(&data_dir, &data_dir, &mut rels)?;
+    rels.sort();
+    for rel in rels {
+        let (path, json) = {
+            let full = data_dir.join(&rel);
+            let json = fs::read_to_string(&full)
+                .map_err(|e| DiscoverError::Io(full.clone(), e.to_string()))?;
+            (rel, json)
+        };
+        // 只收 recipe/*.json（其他如 loot_table、advancement 由各自系统处理）
+        if let Some((ns, rest)) = path.split_once('/') {
+            if rest.starts_with("recipe/") {
+                out.push(RecipeDecl {
+                    path: format!("{ns}:{rest}"),
+                    json,
+                    owner: owner.to_string(),
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// 扫描 `dir`：支持 `<dir>/<mod>/horizon.mod.json` 与 `<dir>/<mod>.json` 两种布局。
 pub fn discover(dir: &Path) -> Result<Vec<DiscoveredMod>, DiscoverError> {
     let mut out = Vec::new();
@@ -73,25 +129,38 @@ pub fn discover(dir: &Path) -> Result<Vec<DiscoveredMod>, DiscoverError> {
             if manifest_path.is_file() {
                 let manifest = Manifest::from_path(&manifest_path)
                     .map_err(|e| DiscoverError::BadManifest(manifest_path.clone(), e))?;
+                let recipes = scan_bundle_recipes(&manifest.id, &path)?;
                 out.push(DiscoveredMod {
                     manifest,
                     dir: path,
                     manifest_path,
+                    recipes,
                 });
             }
         } else if path.extension().is_some_and(|e| e == "json") {
-            let manifest = Manifest::from_path(&path)
-                .map_err(|e| DiscoverError::BadManifest(path.clone(), e))?;
+            // 平铺清单 `<mod>.json`：解析失败的文件（比如同目录的 mods.list.json）静默跳过
+            let Ok(manifest) = Manifest::from_path(&path) else {
+                continue;
+            };
             let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let recipes = scan_bundle_recipes(&manifest.id, &dir)?;
             out.push(DiscoveredMod {
                 manifest,
                 dir,
                 manifest_path: path,
+                recipes,
             });
         }
     }
     out.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
     Ok(out)
+}
+
+/// 发现并按 `ModList` 过滤掉被禁用的模组。
+pub fn discover_enabled(dir: &Path, list: &ModList) -> Result<Vec<DiscoveredMod>, DiscoverError> {
+    let mut found = discover(dir)?;
+    found.retain(|m| list.is_enabled(&m.manifest.id));
+    Ok(found)
 }
 
 /// 模组入口：对应 Fabric 的 `ModInitializer` / NeoForge 的 `@Mod` 类。
@@ -194,6 +263,15 @@ pub fn run(
             if let Err(e) = module.on_register(&mut ctx) {
                 failure = Some(format!("on_register: {e}"));
             }
+            // 数据包里的配方（发现阶段扫出来的）自动进暂存表
+            if failure.is_none() {
+                for recipe in &found.recipes {
+                    if let Err(e) = ctx.recipe(&recipe.path, &recipe.json) {
+                        failure = Some(format!("recipe {}: {e}", recipe.path));
+                        break;
+                    }
+                }
+            }
             for phase in [Phase::PreInit, Phase::Init, Phase::PostInit] {
                 if failure.is_some() {
                     break;
@@ -217,6 +295,33 @@ pub fn run(
             Some(reason) => {
                 host.log(LogLevel::Error, &format!("loader: '{id}' failed: {reason}"));
                 report.failed.push((id.clone(), reason));
+            }
+        }
+    }
+
+    // 失败传播：依赖了失败模组的模组（传递闭包）也标记失败，避免半残加载
+    if !report.failed.is_empty() {
+        let mut failed_ids: std::collections::BTreeSet<String> =
+            report.failed.iter().map(|(id, _)| id.clone()).collect();
+        loop {
+            let mut newly = Vec::new();
+            for m in mods {
+                if failed_ids.contains(&m.manifest.id) {
+                    continue;
+                }
+                if let Some(dep) = m.manifest.depends.keys().find(|d| failed_ids.contains(*d)) {
+                    newly.push((m.manifest.id.clone(), dep.clone()));
+                }
+            }
+            if newly.is_empty() {
+                break;
+            }
+            for (id, dep) in newly {
+                failed_ids.insert(id.clone());
+                let reason = format!("depends on failed mod '{dep}'");
+                host.log(LogLevel::Error, &format!("loader: '{id}' skipped: {reason}"));
+                report.loaded.retain(|x| x != &id);
+                report.failed.push((id, reason));
             }
         }
     }

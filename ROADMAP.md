@@ -77,6 +77,7 @@
 - ✅ 物流第三件 **漏斗 `create:funnel`**（`mod/src/funnel.rs`）：单槽容器 + 红石停用；`level.capability(&ITEMS)` + `host.transaction` 实现「从上方容器 `extract` 抽进槽、往下方容器 `insert_any` 送出、下方是空气则 `pop_resource`」；合成配方改成无序（安山机壳 + 铁板 → 1 个，原版配方未找到，标注偏离）。
 - ✅ 滑槽升级：下方是容器时用 `ITEMS` 能力 `insert_any` 送进去；红石信号锁住。
 - ✅ 离合器升级：红石信号（`best_neighbor_signal`）通电即断开，默认接合（贴原版语义），保留空手右键手动切换。
+- ✅ 产能方块 **水车 `create:water_wheel`**（`kinetic.rs` 动态能力回调）：模板 `oak_log`（`axis`），水平四向任一格贴着水/岩浆 → `generating(8 RPM, 32 SU)`，否则退化为不产能的传动杆；配方照抄原版（8 木板 + 传动杆，`minecraft:planks` 保留原版 tag）。
 - ✅ 生存合成链：照抄 Create 原版 `minecraft:crafting_shaped` / `shapeless` 配方（`data/create/recipe/crafting/`）：安山合金（安山岩 + 铁粒，tag 用原版 `minecraft:iron_nuggets`）、传动杆（2 安山合金 → 8）、小齿轮 / 大齿轮（传动杆 + 木板）、手摇曲柄；`create:andesite_alloy` 物品已声明（模板铁锭）。
 - ⚠️ 简化：只匹配单输入配方；研磨机多结果按顺序塞唯一输出槽（不同物品的额外产物会被丢弃）；无 GUI（`menu: None`）；无动画/音效。
 - ⬜ 待做：机器 GUI 菜单、更多加工机（粉碎轮、动力锯等）、流体成分的搅拌/加热需求、把手写模板换回 Create 的方块形状与贴图。

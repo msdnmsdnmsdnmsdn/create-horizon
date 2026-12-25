@@ -1,6 +1,6 @@
 # 测试指南（自测用）
 
-> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（15 个方块 / 6 个物品 / 65 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
+> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（16 个方块 / 6 个物品 / 66 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
 
 ## 一、拿构建产物（.hmod）
 
@@ -9,7 +9,7 @@
 3. 页面底部 **Artifacts** 里下载 `create-horizon-hmod`（zip，里面是一个 `.hmod` 文件）。
 4. 把 `.hmod` 放进 Horizon 的模组目录（和 Horizon 其它 mod 一样加载），开一个世界。
 
-## 二、方块清单与测试点（15 个）
+## 二、方块清单与测试点（16 个）
 
 > 所有方块/物品目前都用原版模板材质占位（`README.md` 有说明），外形不对是预期现象。
 
@@ -21,6 +21,7 @@
 | `create:large_cogwheel` | oak_log | 简化成单格齿轮，factor 2（大↔小 1:2） |
 | `create:creative_motor` | oak_log | 产 64 RPM、应力容量 1e9（等价无限） |
 | `create:hand_crank` | oak_log | 空手右键输出 32 RPM / 8 应力，持续 60 tick（3 秒） |
+| `create:water_wheel` | oak_log | 水平四面任一格贴着水（或岩浆）就输出 8 RPM / 32 SU，否则不产能 |
 | `create:clutch` | oak_log | 默认接合；红石信号（拉杆/红石块贴着）通电即断开，也可空手右键手动切换 |
 
 ### P2 加工机（加工逻辑在各自的 `mod/src/*.rs`）
@@ -44,8 +45,8 @@
 
 `create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`
 
-## 四、配方（65 条，全在 `mod/data/create/recipe/`）
-- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳（11 条，按 Create 原版改 `c:` tag 为具体原版物品；漏斗配方为简化版）
+## 四、配方（66 条，全在 `mod/data/create/recipe/`）
+- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳（12 条，按 Create 原版改 `c:` tag 为具体原版物品；漏斗配方为简化版）
 - `pressing/`：铁板、金板、铜板/铜锭、甘蔗→纸、草方块→土径（5 条）
 - `milling/`：原版 47 条
 - `mixing/`：安山岩 + 铁粒 → 安山合金（1 条；含流体的搅拌配方未导入）

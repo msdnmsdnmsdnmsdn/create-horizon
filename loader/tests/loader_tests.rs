@@ -215,3 +215,96 @@ fn registry_rejects_duplicates_and_bad_ids() {
     assert!(plan.add_recipe("create", "recipe/a.json", "{}").is_err());
     assert!(plan.add_recipe("other", "recipe/a.json", "{}").is_ok());
 }
+
+#[test]
+fn bundle_recipes_are_scanned_and_staged() {
+    let dir = tmpdir("bundle");
+    fs::create_dir_all(dir.join("mymod/data/mymod/recipe/pressing")).unwrap();
+    fs::write(
+        dir.join("mymod/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"mymod","version":"1.0.0","entrypoints":{"main":["mymod::Mod"]}}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("mymod/data/mymod/recipe/pressing/sheet.json"),
+        r#"{"type":"create:pressing"}"#,
+    )
+    .unwrap();
+    fs::create_dir_all(dir.join("mymod/data/mymod/loot_table/blocks")).unwrap();
+    fs::write(
+        dir.join("mymod/data/mymod/loot_table/blocks/x.json"),
+        r#"{}"#,
+    )
+    .unwrap();
+    let found = discover(&dir).unwrap();
+    assert_eq!(found[0].recipes.len(), 1);
+    assert_eq!(
+        found[0].recipes[0].path,
+        "mymod:recipe/pressing/sheet.json"
+    );
+
+    let mut catalog: HashMap<String, Box<dyn HorizonMod>> = HashMap::new();
+    catalog.insert(
+        "mymod::Mod".into(),
+        Box::new(DemoMod { events: Default::default() }),
+    );
+    let bus = EventBus::new();
+    let mut host = RecordingHost::default();
+    let report = run(None, &found, &catalog, &mut host, &bus).unwrap();
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert!(host.recipes.contains_key("mymod:mymod:recipe/pressing/sheet.json"));
+}
+
+#[test]
+fn failure_propagates_to_dependents() {
+    let dir = tmpdir("propagate");
+    fs::create_dir_all(dir.join("root")).unwrap();
+    fs::write(
+        dir.join("root/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"rootmod","version":"1.0.0","entrypoints":{"main":["root::Mod"]}}"#,
+    )
+    .unwrap();
+    fs::create_dir_all(dir.join("leaf")).unwrap();
+    fs::write(
+        dir.join("leaf/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"leafmod","version":"1.0.0","entrypoints":{"main":["leaf::Mod"]},"depends":{"rootmod":"*"}}"#,
+    )
+    .unwrap();
+    let found = discover(&dir).unwrap();
+    let mut catalog: HashMap<String, Box<dyn HorizonMod>> = HashMap::new();
+    // root 没放进 catalog -> 失败；leaf 即使有入口也应被跳过
+    catalog.insert(
+        "leaf::Mod".into(),
+        Box::new(DemoMod { events: Default::default() }),
+    );
+    let bus = EventBus::new();
+    let mut host = RecordingHost::default();
+    let report = run(None, &found, &catalog, &mut host, &bus).unwrap();
+    assert!(report.loaded.is_empty());
+    assert_eq!(report.failed.len(), 2);
+    let leaf = report.failed.iter().find(|(id, _)| id == "leafmod").unwrap();
+    assert!(leaf.1.contains("depends on failed mod 'rootmod'"));
+}
+
+#[test]
+fn modlist_filters_disabled_mods_and_persists() {
+    let dir = tmpdir("modlist");
+    let mut list = horizon_loader::ModList::default();
+    assert!(list.is_enabled("create"));
+    list.set_enabled("create", false);
+    assert!(!list.is_enabled("create"));
+    list.save(&dir).unwrap();
+    let loaded = horizon_loader::ModList::load(&dir).unwrap();
+    assert!(!loaded.is_enabled("create"));
+    assert!(loaded.is_enabled("other"));
+
+    fs::create_dir_all(dir.join("a")).unwrap();
+    fs::write(
+        dir.join("a/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"aaa","version":"1.0.0"}"#,
+    )
+    .unwrap();
+    let mut l2 = horizon_loader::ModList::default();
+    l2.set_enabled("aaa", false);
+    assert!(horizon_loader::discover_enabled(&dir, &l2).unwrap().is_empty());
+}

@@ -33,6 +33,13 @@
 | `mixins` | `horizon-mod-host::patches_game` 读的 `native.mixin / bridge / state / loop` |
 | 模组目录 | `horizon_mod_package::mod_list`（`mods.list` 的 enabled/disabled） |
 
+## 已支持的能力（本轮新增）
+- 版本范围支持 `||`（OR）与简写版本（`1` / `1.2` 缺位补 0）
+- `discover()` 自动扫描模组目录 `data/<ns>/recipe/**.json` 作为数据包配方（`recipe/<...>` 暂存路径），加载时自动进注册表
+- 失败传播：依赖了失败模组的模组会被标记为失败并跳过（`depends on failed mod '...'`）
+- `ModList`（`mods.list.json`）：模组启用/禁用清单，`discover_enabled` 按清单过滤
+- 平铺 `*.json` 清单解析失败时静默跳过（避免把 `mods.list.json` 之类当模组）
+
 ## 用法
 ```bash
 # 单元测试（本机离线可跑）

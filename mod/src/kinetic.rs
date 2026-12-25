@@ -22,6 +22,7 @@
 //! | `create:mechanical_mixer` | `shaft(axis).consuming(8)` | 机械搅拌器：消耗 8 SU/RPM，放在工作盆上方时驱动 `mixing.rs` 的 `create:mixing` 配方 |
 //! | `create:mechanical_drill` | `shaft(axis).consuming(8)` | 机械钻头：消耗 8 SU/RPM，按 `facing` 破坏并掉落正前方方块（`drill.rs`，模板 `carved_pumpkin`） |
 //! | `create:mechanical_saw` | `shaft(axis).consuming(8)` | 机械锯：消耗 8 SU/RPM，按 `facing` 对正前方一格内的实体造成伤害（`saw.rs`，模板 `carved_pumpkin`） |
+//! | `create:water_wheel` | 贴水 `shaft(axis).generating(8, 32)` / 无水 `shaft(axis)` | 水车：水平四向贴水/岩浆时输出 8 RPM / 32 SU |
 //! | `create:clutch` | 接合 `shaft(axis)` / 断开 `None` | 离合器：红石通电或空手右键断开（`clutch.rs`），断开时切断两端网络 |
 //!
 //! 待做（下一步）：
@@ -60,6 +61,8 @@ pub const MECHANICAL_SAW: &str = "create:mechanical_saw";
 pub const CLUTCH: &str = "create:clutch";
 /// 漏斗（P3 物流第三件，上吸下送，逻辑见 `funnel.rs`）。
 pub const FUNNEL: &str = "create:funnel";
+/// 水车（P1 产能方块：侧面贴着水/岩浆时输出动力）。
+pub const WATER_WHEEL: &str = "create:water_wheel";
 
 /// 创造马达输出转速（RPM）。
 pub const CREATIVE_MOTOR_RPM: f32 = 64.0;
@@ -81,12 +84,16 @@ pub const MIXER_IMPACT: f32 = 8.0;
 pub const DRILL_IMPACT: f32 = 8.0;
 /// 机械锯的应力消耗（Create 里锯子是 8 SU / RPM）。
 pub const SAW_IMPACT: f32 = 8.0;
+/// 水车转速（Create 水车满水流 8 RPM，这里只要贴水就算满）。
+pub const WATER_WHEEL_RPM: f32 = 8.0;
+/// 水车应力容量（Create 水车 32 SU，取近似值）。
+pub const WATER_WHEEL_CAPACITY: f32 = 32.0;
 
 /// 声明到世界的方块（`Hooks::blocks` 里逐条 `Block::new(id, template)`）。
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 15] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 16] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -104,6 +111,7 @@ pub const DECLARED_BLOCKS: [(&str, &str); 15] = [
     (MECHANICAL_DRILL, "minecraft:carved_pumpkin"),
     (MECHANICAL_SAW, "minecraft:carved_pumpkin"),
     (CLUTCH, "minecraft:oak_log"),
+    (WATER_WHEEL, "minecraft:oak_log"),
 ];
 
 /// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。
@@ -123,6 +131,26 @@ fn axis_of(host: &dyn ServerHost, state: mod_api::BlockState) -> Direction {
         Ok(Some("z")) => Direction::South,
         _ => Direction::Up,
     }
+}
+
+/// 检查 `pos` 四周（水平四向）是否贴着水或岩浆。
+fn water_adjacent(host: &mut dyn ServerHost, level: mod_api::LevelRef, pos: [i32; 3]) -> bool {
+    for d in [Direction::North, Direction::South, Direction::East, Direction::West] {
+        let n = d.normal();
+        let p = [pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]];
+        let Some(state) = level.block_state(host, p) else {
+            continue;
+        };
+        let states = host.block_states();
+        let ok = matches!(
+            states.name(state.block()),
+            Ok("minecraft:water") | Ok("minecraft:flowing_water") | Ok("minecraft:lava") | Ok("minecraft:flowing_lava")
+        );
+        if ok {
+            return true;
+        }
+    }
+    false
 }
 
 /// 能力回调里拿当前维度关卡（`host.dimension()` 是 `&'static str`）。
@@ -168,6 +196,7 @@ pub fn register(r: &mut dyn Registrar) {
     let drill: BlockKey = r.block_key(MECHANICAL_DRILL);
     let saw: BlockKey = r.block_key(MECHANICAL_SAW);
     let clutch: BlockKey = r.block_key(CLUTCH);
+    let water_wheel: BlockKey = r.block_key(WATER_WHEEL);
 
     r.block_capability(&KINETIC, &press, |host, _side, state, _be| {
         let axis = axis_of(host, state);
@@ -189,6 +218,22 @@ pub fn register(r: &mut dyn Registrar) {
         let axis = facing_axis(host, state);
         Some(fixed(KineticNode::shaft(axis).consuming(SAW_IMPACT)))
     });
+    // 水车：侧面贴着水/岩浆时输出 8 RPM / 32 应力，否则退化成普通传动杆（不产能）
+    r.block_capability(&KINETIC, &water_wheel, |host, _side, state, be| {
+        let axis = axis_of(host, state);
+        let wet = match (be.and_then(|entity| entity.position(host)), host_level(host)) {
+            (Some(pos), Some(level)) => water_adjacent(host, level, pos),
+            _ => false,
+        };
+        if wet {
+            Some(fixed(
+                KineticNode::shaft(axis).generating(WATER_WHEEL_RPM, WATER_WHEEL_CAPACITY),
+            ))
+        } else {
+            Some(fixed(KineticNode::shaft(axis)))
+        }
+    });
+
     // 离合器：接合时等价于一根传动杆，断开（红石通电或手动断开）时回答 None
     r.block_capability(&KINETIC, &clutch, |host, _side, state, be| {
         let Some(entity) = be else { return None };

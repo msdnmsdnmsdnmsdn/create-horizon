@@ -18,6 +18,7 @@ pub mod events;
 pub mod graph;
 pub mod loader;
 pub mod manifest;
+pub mod modlist;
 pub mod registry;
 pub mod version;
 
@@ -25,8 +26,10 @@ pub use bridge::{LogLevel, ModHostBridge, RecordingHost};
 pub use events::EventBus;
 pub use graph::{resolve, GraphError, LoadPlan};
 pub use loader::{
-    discover, run, DiscoveredMod, HorizonMod, LoadReport, ModContext, Phase, PhaseEvent,
+    discover, discover_enabled, run, DiscoveredMod, HorizonMod, LoadReport, ModContext, Phase,
+    PhaseEvent,
 };
+pub use modlist::ModList;
 pub use manifest::{Entrypoints, Manifest, MANIFEST_FILE};
 pub use registry::RegistryPlan;
 pub use version::{Version, VersionReq};
