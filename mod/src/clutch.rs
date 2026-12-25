@@ -64,6 +64,9 @@ impl BlockPart for ClutchPart {
     }
 }
 
+#[mod_api::horizon_part]
+impl BlockEntityPart for ClutchPart {}
+
 impl BlockEntityPartState for ClutchPart {
     type Data = ClutchState;
     const DATA: &'static AttachmentType<ClutchState> = &CLUTCH_STATE;
