@@ -62,3 +62,11 @@
 **我希望的 API 形状**：<列出需要的 hook / 能力 / 数据结构，越具体越好>
 **可接受的替代方案**：native route / 只支持 N×N 小结构 / 先不给渲染也行
 ```
+## 四、写代码时实测到的 API 细节（2026-12-25，基于当前 Nightly SDK）
+
+- `Host::recipe_ingredient(json: &str)`：只认物品 id 字符串、字符串数组、`#tag` 文本；**不认** Create 配方里的 `{"item": "..."}` / `{"tag": "..."}` 对象，要先转成文本再传。返回 `Ingredient { items: HashSet<String>, ... }`，tag 已展开成物品 id 集合。
+- `Host::recipe_result(json: &str)`：认单个结果的 `{"id": "...", "count": n}` 或纯字符串；**会忽略 `chance` 字段**（Create 研磨配方的概率产物要自己读原 JSON 的 `chance` 并掷骰）。
+- `KeysHost::item_key_id` 带 `#[access(Metadata)]`，不在 `&dyn Host` 上暴露（调用会报 no method）；需要物品 id 时用 `Identifier::parse` + `Host::item_key` 反查。
+- `BlockEntityPartState::Data` 必须实现 `mod_api::Wire`：自定义结构体要 `#[derive(mod_api::Wire)]`。
+- 方块右键：`BlockPart::use_without_item(host, &mut UseWithoutItemEvent)` / `use_item_on(host, &mut UseItemOnEvent)`，返回 `Option<InteractionResult>`；`event.click: &BlockClick` 里有 `pos: [i32; 3]`、`dimension`、`hand`、`stack`、`player` 等。
+- `r.block_capability(&KINETIC, &block, |host, side, state, be: Option<BlockEntityRef>| ...)` 的回调每次查询都会执行，可以在这里读 `BlockEntityPartState` 做动态节点（手摇曲柄就这样实现）。

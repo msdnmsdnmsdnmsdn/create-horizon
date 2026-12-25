@@ -8,6 +8,7 @@
 //! - `Hooks::items`：声明加工产物 `create:iron_sheet`、`create:golden_sheet`、`create:wheat_flour`；
 //! - `Hooks::register`：给动力方块挂 `horizon:kinetic` 能力（复用 Horizon 内置转速网络），
 //!   注册自定义配方类型 `create:pressing`（`data/create/recipe/pressing/*.json`），
+//!   给手摇曲柄挂 `HandCrankPart`（空手右键摇动 → 60 tick 输出 32 RPM，`crank.rs`）；
 //!   给机械压印机挂容器（2 槽）+ `MechanicalPressPart`（进度状态 + tick 按配方压印）；
 //!   注册自定义配方类型 `create:milling`（`data/create/recipe/milling/*.json`），
 //!   给研磨机挂容器（2 槽）+ `MillstonePart`（进度/周期状态 + tick 按配方研磨、处理概率产物）。
@@ -19,6 +20,7 @@
 use mod_api::{self, BlocksEvent, Hooks, Item, ItemsEvent, RegistrationContext, Registrar};
 
 mod contraptions;
+mod crank;
 mod kinetic;
 mod logistics;
 mod milling;
@@ -51,6 +53,7 @@ impl Hooks for Mod {
     /// 注册能力：给动力方块挂速度/应力网络节点。
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         kinetic::register(r);
+        crank::register(r);
         processing::register(r);
         milling::register(r);
     }

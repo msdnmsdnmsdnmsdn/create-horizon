@@ -29,9 +29,11 @@ pub const MILL_ITEMS: [&str; 1] = ["create:wheat_flour"];
 
 /// 每轮研磨的进度与累计完成次数（随区块存档）。
 #[derive(Clone, Copy, Debug, Default, mod_api::Wire)]
-struct MillState {
-    progress: u32,
-    cycles: u32,
+pub struct MillState {
+    /// 本轮已磨 tick 数。
+    pub progress: u32,
+    /// 累计完成次数（兼随机种子）。
+    pub cycles: u32,
 }
 
 static MILL_STATE: AttachmentType<MillState> = AttachmentType {

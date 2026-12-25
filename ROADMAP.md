@@ -42,8 +42,9 @@
 
 **进度（2026-12-25）**
 - ✅ 核心算法单测在 `core/`：`KinematicGraph::propagate`（BFS 转速传播、环/多源冲突停转、应力容量/过载停转）与 `StressBalance`，13 个单测通过；**仅作参考实现**。
-- ✅ **接入 Horizon 内置 `horizon:kinetic` 网络**（`mod/src/kinetic.rs`）：代码声明 7 个方块（`create:shaft`、`create:cogwheel`、`create:large_cogwheel`、`create:creative_motor`、`create:hand_crank`、`create:mechanical_press`、`create:millstone`，模板 `minecraft:oak_log` 带 `axis`），用 `r.block_capability(&KINETIC, ...)` + `FixedKineticHandler` 回答 `KineticNode::{shaft,cog}`；创造马达 64 RPM/无限应力，手摇曲柄 32 RPM/8 应力，大齿轮 factor 2，压印机占位消耗 8 SU/RPM。配套 blockstate/model/物品模型/掉落表/语言文件已放 `mod/assets`、`mod/data`，CI 的 `check`/`build` 一并验证。
-- ⬜ 待做：手摇曲柄改成右键短时驱动；大齿轮 2×2 形状；转速同步到客户端 + 旋转模型渲染；护目镜 HUD 读数；加一个应力消耗方块（如压印机）打通「过载停转」验收。
+- ✅ **接入 Horizon 内置 `horizon:kinetic` 网络**（`mod/src/kinetic.rs`）：代码声明 7 个方块（`create:shaft`、`create:cogwheel`、`create:large_cogwheel`、`create:creative_motor`、`create:hand_crank`、`create:mechanical_press`、`create:millstone`，模板 `minecraft:oak_log` 带 `axis`），用 `r.block_capability(&KINETIC, ...)` + `FixedKineticHandler` 回答 `KineticNode::{shaft,cog}`；创造马达 64 RPM/无限应力，大齿轮 factor 2，压印机/研磨机各消耗 8 SU/RPM。配套 blockstate/model/物品模型/掉落表/语言文件已放 `mod/assets`、`mod/data`，CI 的 `check`/`build` 一并验证。
+- ✅ **手摇曲柄右键驱动**（`mod/src/crank.rs`）：`HandCrankPart`（`BlockPart::use_without_item` 空手右键 → 附件 `create_horizon:crank_spin` 置 60 tick，`block_entity_tick` 每 tick 递减）；`kinetic.rs` 的节点回调读该状态：`spin_ticks > 0` 时 `generating(32, 8)`，否则退化成普通传动杆。
+- ⬜ 待做：大齿轮 2×2 形状；转速同步到客户端 + 旋转模型渲染；护目镜 HUD 读数；变速箱/离合/变速齿轮（自定义 `KineticHandler`）。
 
 > 备注：上游 `kinetic` 模块文档明确不含变速箱/离合（自行用自定义 `KineticHandler` 建模）、不含 contraption、不替模组把速度同步到客户端。
 

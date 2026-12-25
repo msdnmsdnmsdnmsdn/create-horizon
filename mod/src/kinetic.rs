@@ -16,13 +16,12 @@
 //! | `create:cogwheel` | `KineticNode::cog(axis)`，factor 1 | 小齿轮，啮合反向 |
 //! | `create:large_cogwheel` | `KineticNode::cog(axis)`，factor 2 | 大齿轮（简化成单格），小↔大 1:2 |
 //! | `create:creative_motor` | `shaft(axis).generating(64, 1e9)` | 创造马达：64 RPM，无限应力容量 |
-//! | `create:hand_crank` | `shaft(axis).generating(32, 8)` | 手摇曲柄：先做成常转 32 RPM / 8 应力（Create 原版是手动摇） |
+//! | `create:hand_crank` | `shaft(axis).generating(32, 8)` / 空闲时 `shaft(axis)` | 手摇曲柄：右键摇动后 60 tick 内输出 32 RPM / 8 应力（`crank.rs`） |
 //! | `create:mechanical_press` | `shaft(axis).consuming(8)` | 机械压印机占位：只消耗应力，用来验证过载停转（手摇曲柄 8 应力容量带动 32 RPM 的压印机 256 消耗 → 停转） |
 //! | `create:millstone` | `shaft(axis).consuming(8)` | 研磨机：消耗 8 SU/RPM，配合 `milling.rs` 的 `create:milling` 配方 |
 //!
 //! 待做（下一步）：
 //! - 大齿轮占 2×2 格（需要多方块/形状与碰撞）；
-//! - 手摇曲柄改成右键驱动（`use_block` 钩子给方块一个短时转速源）；
 //! - 同步转速到客户端 + 旋转模型渲染（`block_entity_submit` 里用 `advance_angle`）；
 //! - 护目镜 HUD 读数（`kinetic_info_at` 给出 rpm / 应力占用百分比）。
 
@@ -132,11 +131,15 @@ pub fn register(r: &mut dyn Registrar) {
             KineticNode::shaft(axis).generating(CREATIVE_MOTOR_RPM, CREATIVE_MOTOR_CAPACITY),
         ))
     });
-    r.block_capability(&KINETIC, &crank, |host, _side, state, _be| {
+    r.block_capability(&KINETIC, &crank, |host, _side, state, be| {
         let axis = axis_of(host, state);
-        Some(fixed(
-            KineticNode::shaft(axis).generating(HAND_CRANK_RPM, HAND_CRANK_CAPACITY),
-        ))
+        // 右键摇动后（crank.rs 里的 spin_ticks > 0）才当转速源，否则只当普通传动杆
+        let spinning = be.is_some_and(|entity| crate::crank::spin_ticks(host, entity) > 0);
+        Some(fixed(if spinning {
+            KineticNode::shaft(axis).generating(HAND_CRANK_RPM, HAND_CRANK_CAPACITY)
+        } else {
+            KineticNode::shaft(axis)
+        }))
     });
 }
 
