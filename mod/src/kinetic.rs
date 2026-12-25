@@ -24,6 +24,7 @@
 //! | `create:mechanical_saw` | `shaft(axis).consuming(8)` | 机械锯：消耗 8 SU/RPM，按 `facing` 对正前方一格内的实体造成伤害（`saw.rs`，模板 `carved_pumpkin`） |
 //! | `create:water_wheel` | 贴水 `shaft(axis).generating(8, 32)` / 无水 `shaft(axis)` | 水车：水平四向贴水/岩浆时输出 8 RPM / 32 SU |
 //! | `create:encased_fan` | `shaft(axis).consuming(8)` | 鼓风机：有转速时把正前方 3 格内实体沿 `facing` 推走（`fan.rs`，模板 `carved_pumpkin`） |
+//! | `create:weighted_ejector` | `shaft(axis).consuming(8)` | 动力弹射器：单槽容器，有转速时把槽里物品沿 `facing` 抛出（`ejector.rs`，模板 `carved_pumpkin`） |
 //! | `create:clutch` | 接合 `shaft(axis)` / 断开 `None` | 离合器：红石通电或空手右键断开（`clutch.rs`），断开时切断两端网络 |
 //!
 //! 待做（下一步）：
@@ -66,6 +67,8 @@ pub const FUNNEL: &str = "create:funnel";
 pub const WATER_WHEEL: &str = "create:water_wheel";
 /// 鼓风机（P1/P2 传动件：转速变成沿朝向的推力，逻辑见 `fan.rs`）。
 pub const ENCASED_FAN: &str = "create:encased_fan";
+/// 动力弹射器（P2 传动件：把槽里的物品沿朝向抛出去，逻辑见 `ejector.rs`）。
+pub const WEIGHTED_EJECTOR: &str = "create:weighted_ejector";
 
 /// 创造马达输出转速（RPM）。
 pub const CREATIVE_MOTOR_RPM: f32 = 64.0;
@@ -93,12 +96,14 @@ pub const WATER_WHEEL_RPM: f32 = 8.0;
 pub const WATER_WHEEL_CAPACITY: f32 = 32.0;
 /// 鼓风机的应力消耗（Create 里鼓风机是 8 SU / RPM）。
 pub const FAN_IMPACT: f32 = 8.0;
+/// 动力弹射器的应力消耗（Create 里弹射器是 8 SU / RPM）。
+pub const EJECTOR_IMPACT: f32 = 8.0;
 
 /// 声明到世界的方块（`Hooks::blocks` 里逐条 `Block::new(id, template)`）。
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 17] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 18] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -119,6 +124,7 @@ pub const DECLARED_BLOCKS: [(&str, &str); 17] = [
     (WATER_WHEEL, "minecraft:oak_log"),
     // 鼓风机只要水平朝向 facing，跟钻头/锯一样用 carved_pumpkin 模板
     (ENCASED_FAN, "minecraft:carved_pumpkin"),
+    (WEIGHTED_EJECTOR, "minecraft:carved_pumpkin"),
 ];
 
 /// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。
@@ -205,6 +211,7 @@ pub fn register(r: &mut dyn Registrar) {
     let clutch: BlockKey = r.block_key(CLUTCH);
     let water_wheel: BlockKey = r.block_key(WATER_WHEEL);
     let fan: BlockKey = r.block_key(ENCASED_FAN);
+    let ejector: BlockKey = r.block_key(WEIGHTED_EJECTOR);
 
     r.block_capability(&KINETIC, &press, |host, _side, state, _be| {
         let axis = axis_of(host, state);
@@ -229,6 +236,10 @@ pub fn register(r: &mut dyn Registrar) {
     r.block_capability(&KINETIC, &fan, |host, _side, state, _be| {
         let axis = facing_axis(host, state);
         Some(fixed(KineticNode::shaft(axis).consuming(FAN_IMPACT)))
+    });
+    r.block_capability(&KINETIC, &ejector, |host, _side, state, _be| {
+        let axis = facing_axis(host, state);
+        Some(fixed(KineticNode::shaft(axis).consuming(EJECTOR_IMPACT)))
     });
     // 水车：侧面贴着水/岩浆时输出 8 RPM / 32 应力，否则退化成普通传动杆（不产能）
     r.block_capability(&KINETIC, &water_wheel, |host, _side, state, be| {

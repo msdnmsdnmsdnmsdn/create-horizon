@@ -22,5 +22,6 @@
   "block.create.funnel": "漏斗",
   "block.create.water_wheel": "水车",
   "block.create.encased_fan": "鼓风机",
-  "item.create.propeller": "螺旋桨"
+  "item.create.propeller": "螺旋桨",
+  "block.create.weighted_ejector": "动力弹射器"
 }

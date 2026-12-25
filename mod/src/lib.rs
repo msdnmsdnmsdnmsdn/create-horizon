@@ -27,6 +27,7 @@ mod chute;
 mod clutch;
 mod contraptions;
 mod drill;
+mod ejector;
 mod fan;
 mod funnel;
 mod crank;
@@ -79,5 +80,6 @@ impl Hooks for Mod {
         clutch::register(r);
         funnel::register(r);
         fan::register(r);
+        ejector::register(r);
     }
 }

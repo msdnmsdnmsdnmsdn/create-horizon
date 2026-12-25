@@ -308,3 +308,67 @@ fn modlist_filters_disabled_mods_and_persists() {
     l2.set_enabled("aaa", false);
     assert!(horizon_loader::discover_enabled(&dir, &l2).unwrap().is_empty());
 }
+
+#[test]
+fn load_order_constraints_override_alphabetical_order() {
+    // 三个互不依赖的模组：名字顺序是 aaa < mmm < zzz；
+    // 约束：aaa 必须在 zzz 之前（默认就满足），mmm 必须在 zzz 之后，zzz 必须在 aaa 之后 → aaa, zzz, mmm
+    let a: Manifest = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"aaa","version":"1.0.0","loadBefore":["zzz"]}"#,
+    )
+    .unwrap();
+    let m: Manifest = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"mmm","version":"1.0.0","loadAfter":["zzz"]}"#,
+    )
+    .unwrap();
+    let z: Manifest = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"zzz","version":"1.0.0","loadAfter":["aaa"]}"#,
+    )
+    .unwrap();
+    let plan = horizon_loader::resolve(&[z, m, a], None, &Default::default()).unwrap();
+    assert_eq!(plan.order, vec!["aaa", "zzz", "mmm"]);
+    // 未安装的约束目标只给 warning，不影响加载
+    let w: Manifest = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"www","version":"1.0.0","loadAfter":["ghost"]}"#,
+    )
+    .unwrap();
+    let plan = horizon_loader::resolve(&[w], None, &Default::default()).unwrap();
+    assert_eq!(plan.order, vec!["www"]);
+    assert!(plan.warnings.iter().any(|x| x.contains("ghost")));
+}
+
+#[test]
+fn conflicting_load_order_constraints_are_reported() {
+    let x = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"xxx","version":"1.0.0","loadAfter":["yyy"]}"#,
+    )
+    .unwrap();
+    let y = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"yyy","version":"1.0.0","loadAfter":["xxx"]}"#,
+    )
+    .unwrap();
+    let errs = horizon_loader::resolve(&[x, y], None, &Default::default()).unwrap_err();
+    assert!(matches!(errs[0], GraphError::OrderConflict { .. }), "errs: {errs:?}");
+
+    // 自引用同样是冲突
+    let s = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"self","version":"1.0.0","loadBefore":["self"]}"#,
+    )
+    .unwrap();
+    let errs = horizon_loader::resolve(&[s], None, &Default::default()).unwrap_err();
+    assert!(matches!(errs[0], GraphError::OrderConflict { .. }), "errs: {errs:?}");
+}
+
+#[test]
+fn dependency_cycle_still_reported_as_cycle() {
+    let x = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"xxx","version":"1.0.0","depends":{"yyy":"*"}}"#,
+    )
+    .unwrap();
+    let y = Manifest::parse(
+        r#"{"schemaVersion":1,"id":"yyy","version":"1.0.0","depends":{"xxx":"*"}}"#,
+    )
+    .unwrap();
+    let errs = horizon_loader::resolve(&[x, y], None, &Default::default()).unwrap_err();
+    assert!(matches!(errs[0], GraphError::Cycle { .. }), "errs: {errs:?}");
+}

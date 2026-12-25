@@ -22,5 +22,6 @@
   "block.create.funnel": "Funnel",
   "block.create.water_wheel": "Water Wheel",
   "block.create.encased_fan": "Encased Fan",
-  "item.create.propeller": "Propeller"
+  "item.create.propeller": "Propeller",
+  "block.create.weighted_ejector": "Weighted Ejector"
 }

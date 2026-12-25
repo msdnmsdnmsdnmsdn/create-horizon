@@ -39,6 +39,7 @@
 - 失败传播：依赖了失败模组的模组会被标记为失败并跳过（`depends on failed mod '...'`）
 - `ModList`（`mods.list.json`）：模组启用/禁用清单，`discover_enabled` 按清单过滤；CLI `modlist list|enable|disable` 可读写它，`check` 会跳过被禁用的模组（缺了依赖会如实报错）
 - 平铺 `*.json` 清单解析失败时静默跳过（避免把 `mods.list.json` 之类当模组）
+- 加载顺序约束 `loadAfter` / `loadBefore`（对应 Forge `ordering.after/before`）：在依赖拓扑序之上追加排序边，未安装的目标只给 warning，互相矛盾报 `OrderConflict`（依赖本身的环仍报 `Cycle`）
 
 ## 用法
 ```bash

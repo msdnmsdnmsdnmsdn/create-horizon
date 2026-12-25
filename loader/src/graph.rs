@@ -12,6 +12,8 @@ pub enum GraphError {
     InvalidRequirement { mod_id: String, dep: String, requirement: String, error: String },
     Cycle { chain: Vec<String> },
     BreakViolation { mod_id: String, other: String, requirement: String, found: String },
+    /// `loadAfter` / `loadBefore` 互相矛盾形成的环（依赖本身无环）。
+    OrderConflict { chain: Vec<String> },
 }
 
 impl std::fmt::Display for GraphError {
@@ -36,6 +38,9 @@ impl std::fmt::Display for GraphError {
                 f,
                 "'{mod_id}' breaks '{other}' {requirement}, but version {found} is installed"
             ),
+            GraphError::OrderConflict { chain } => {
+                write!(f, "conflicting load order constraints: {}", chain.join(" -> "))
+            }
         }
     }
 }
@@ -163,7 +168,44 @@ pub fn resolve(
         return Err(errors);
     }
 
-    // 3. 拓扑排序（Kahn），就绪集合按字母序保证确定性
+    // 3. 加载顺序约束 `loadAfter` / `loadBefore`（对应 Forge 的 ordering.after/before）：
+    //    只对已安装的模组生效，未安装的忽略并给 warning；自己指向自己直接报冲突。
+    let mut order_edges: Vec<(&str, &str)> = Vec::new(); // (before, after)
+    for m in mods {
+        for other in &m.load_after {
+            if other == &m.id {
+                errors.push(GraphError::OrderConflict { chain: vec![m.id.clone(), m.id.clone()] });
+                continue;
+            }
+            if other == ENGINE_ID {
+                continue;
+            }
+            if by_id.contains_key(other) {
+                order_edges.push((other.as_str(), m.id.as_str()));
+            } else {
+                warnings.push(format!("{}: loadAfter references uninstalled mod '{other}' (ignored)", m.id));
+            }
+        }
+        for other in &m.load_before {
+            if other == &m.id {
+                errors.push(GraphError::OrderConflict { chain: vec![m.id.clone(), m.id.clone()] });
+                continue;
+            }
+            if other == ENGINE_ID {
+                continue;
+            }
+            if by_id.contains_key(other) {
+                order_edges.push((m.id.as_str(), other.as_str()));
+            } else {
+                warnings.push(format!("{}: loadBefore references uninstalled mod '{other}' (ignored)", m.id));
+            }
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+
+    // 4. 拓扑排序（Kahn），就绪集合按字母序保证确定性；边 = 依赖边 + 顺序约束边
     let mut indegree: BTreeMap<&str, usize> = BTreeMap::new();
     let mut dependents: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for m in mods {
@@ -176,6 +218,11 @@ pub fn resolve(
             dependents.entry(dep.as_str()).or_default().insert(m.id.as_str());
         }
         indegree.insert(m.id.as_str(), count);
+    }
+    for (before, after) in &order_edges {
+        if dependents.entry(*before).or_default().insert(*after) {
+            *indegree.entry(*after).or_default() += 1;
+        }
     }
     let mut ready: BTreeSet<&str> = indegree
         .iter()
@@ -222,7 +269,40 @@ pub fn resolve(
                 None => break,
             }
         }
-        errors.push(GraphError::Cycle { chain });
+        // 依赖边本身无环、加了顺序约束才有环 → 报 OrderConflict
+        let dep_only_cycle = {
+            let mut deg: BTreeMap<&str, usize> = BTreeMap::new();
+            let mut won: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+            for m in mods {
+                deg.insert(m.id.as_str(), m.depends.keys().filter(|d| d.as_str() != ENGINE_ID).count());
+                for dep in m.depends.keys().filter(|d| d.as_str() != ENGINE_ID) {
+                    won.entry(dep.as_str()).or_default().insert(m.id.as_str());
+                }
+            }
+            let mut ready: BTreeSet<&str> =
+                deg.iter().filter(|(_, &d)| d == 0).map(|(&id, _)| id).collect();
+            let mut seen = 0usize;
+            while let Some(id) = ready.iter().next().copied() {
+                ready.remove(id);
+                seen += 1;
+                if let Some(children) = won.get(id) {
+                    for child in children {
+                        if let Some(d) = deg.get_mut(child) {
+                            *d -= 1;
+                            if *d == 0 {
+                                ready.insert(child);
+                            }
+                        }
+                    }
+                }
+            }
+            seen != mods.len()
+        };
+        if dep_only_cycle {
+            errors.push(GraphError::Cycle { chain });
+        } else {
+            errors.push(GraphError::OrderConflict { chain });
+        }
         return Err(errors);
     }
 

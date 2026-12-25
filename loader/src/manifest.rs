@@ -55,6 +55,13 @@ pub struct Manifest {
     /// Mixin/补丁声明（对应 Horizon 的 `native.mixin`）
     #[serde(default)]
     pub mixins: Vec<String>,
+    /// 加载顺序约束（对应 Forge `mods.toml` 的 `ordering.after` / NeoForge `[[mods]]` 的 `after`）：
+    /// 本模组必须排在列出的模组之后；列出的模组没装就忽略（仅给提示）。
+    #[serde(default)]
+    pub load_after: Vec<String>,
+    /// 本模组必须排在列出的模组之前；列出的模组没装就忽略。
+    #[serde(default)]
+    pub load_before: Vec<String>,
 }
 
 fn default_schema_version() -> u32 {
