@@ -4,6 +4,16 @@
   "version": "0.1.0",
   "name": "Create Addon Example",
   "description": "依赖 create 的示例附属模组",
-  "entrypoints": { "main": ["create_addon::Mod"] },
-  "depends": { "create": "^0.1.0", "horizon": ">=26.3.0" }
+  "entrypoints": {
+    "main": [
+      "create_addon::Mod"
+    ]
+  },
+  "depends": {
+    "create-api": "^0.1.0",
+    "horizon": ">=26.3.0"
+  },
+  "loadAfter": [
+    "create"
+  ]
 }

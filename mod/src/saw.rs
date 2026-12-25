@@ -12,6 +12,8 @@
 //!      从那个槽 `extract` 1 个、把 `results` 用 `insert_any` 塞回同一个容器；
 //! - 配方类型 `create:cutting` + 原始 JSON 序列化器，文件在 `data/create/recipe/cutting/*.json`
 //!   （已导入原版的 2 条：安山合金 → 6 传动杆、竹木板 → 竹马赛克）；
+//! - 原版 `minecraft:stonecutting`（切石机）配方也能在锯上切（Create 的 `allowStonecuttingOnSaw`
+//!   默认开启），固定耗时 50 tick；
 //! - 简化点：不处理「锯原木去树皮」（原版是 `create:cutting` 的木头变体，量很大）、
 //!   不处理概率产物、无音效粒子、容器放不下时产物会丢失。
 
@@ -26,6 +28,12 @@ pub const MECHANICAL_SAW: &str = "create:mechanical_saw";
 
 /// 切割配方类型 id（也是原始 JSON 序列化器 id）。
 pub const CUTTING_RECIPE_TYPE: &str = "create:cutting";
+
+/// 原版切石机配方类型 id（Create 的锯默认也能执行切石机配方）。
+pub const STONECUTTING_RECIPE_TYPE: &str = "minecraft:stonecutting";
+
+/// 切石机配方在锯上的耗时（tick）。
+pub const STONECUTTING_TICKS: u32 = 50;
 
 /// 每次伤害点数（Create 里机械锯基础伤害 2）。
 pub const SAW_DAMAGE: f32 = 2.0;
@@ -138,6 +146,49 @@ fn find_recipe(host: &dyn Host, input: ItemKey) -> Option<CutRecipe> {
             .unwrap_or(50)
             .clamp(1, 10_000) as u32;
         return Some(CutRecipe { ticks, results });
+    }
+
+    // 原版切石机配方也能在锯上切（Create 的 allowStonecuttingOnSaw 默认开启）。
+    let stonecutting = host.recipes_of_type(STONECUTTING_RECIPE_TYPE);
+    for recipe in stonecutting.iter() {
+        let json = &recipe.json;
+        let Some(ingredient) = json.get("ingredient") else {
+            continue;
+        };
+        let id_text = if let Some(id) = ingredient.as_str() {
+            id.to_owned()
+        } else if let Some(id) = ingredient.get("item").and_then(|v| v.as_str()) {
+            id.to_owned()
+        } else if let Some(tag) = ingredient.get("tag").and_then(|v| v.as_str()) {
+            format!("#{tag}")
+        } else {
+            continue;
+        };
+        let Ok(Some(parsed)) = host.recipe_ingredient(&format!(""{id_text}"")) else {
+            continue;
+        };
+        let matched = parsed.items.iter().any(|id| {
+            Identifier::parse(id)
+                .ok()
+                .and_then(|identifier| host.item_key(&identifier))
+                == Some(input)
+        });
+        if !matched {
+            continue;
+        }
+        let Some(result_value) = json.get("result") else {
+            continue;
+        };
+        let Ok(Some(stack)) = host.recipe_result(&result_value.to_string()) else {
+            continue;
+        };
+        return Some(CutRecipe {
+            ticks: STONECUTTING_TICKS,
+            results: vec![CutResult {
+                item: stack.item(),
+                count: stack.count().clamp(1, 64),
+            }],
+        });
     }
     None
 }

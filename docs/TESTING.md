@@ -32,7 +32,7 @@
 | `create:mechanical_mixer` | oak_log | 消耗 8 SU/RPM；必须放在**工作盆正上方**且转速非 0 才驱动工作盆 |
 | `create:basin` | stone | 18 槽（9 输入 / 9 输出）；上方是转动的搅拌器时按 `create:mixing` 多成分配方产出 |
 | `create:mechanical_drill` | carved_pumpkin（facing） | 有转速时每 20 tick 破坏并掉落 `facing` 正前方那一格 |
-| `create:mechanical_saw` | carved_pumpkin（facing） | 有转速时对 `facing` 正前方一格内实体造成 2 点伤害（`minecraft:generic`）；正前方是容器（置物台/工作盆等）时，槽里有匹配 `create:cutting` 配方的物品就按 `processing_time` 锯（安山合金 → 6 传动杆，200 tick；竹木板 → 竹马赛克，20 tick） |
+| `create:mechanical_saw` | carved_pumpkin（facing） | 有转速时对 `facing` 正前方一格内实体造成 2 点伤害（`minecraft:generic`）；正前方是容器（置物台/工作盆等）时，槽里有匹配 `create:cutting` 或原版 `minecraft:stonecutting` 配方的物品就计进度锯（安山合金 → 6 传动杆，200 tick；竹木板 → 竹马赛克，20 tick；切石机配方 50 tick，例如圆石 → 石砖） |
 | `create:encased_fan` | carved_pumpkin（facing） | 消耗 8 SU/RPM；有转速时把 `facing` 正前方 3 格内的实体（含掉落物）沿朝向推走，转速越高推得越快 |
 | `create:weighted_ejector` | carved_pumpkin（facing） | 消耗 8 SU/RPM；单槽容器（漏斗/滑槽可喂），有转速时把槽里的整叠物品沿 `facing` 前方抛出（水平 0.55–0.80、向上 0.45 格/tick） |
 

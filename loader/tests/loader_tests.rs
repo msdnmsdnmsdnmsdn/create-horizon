@@ -530,3 +530,17 @@ fn config_store_creates_merges_and_persists() {
     set_path(&mut v, "a.b.c", json!(3)).unwrap();
     assert_eq!(v, json!({"a": {"b": {"c": 3}}}));
 }
+
+
+#[test]
+fn registry_validates_templates() {
+    use horizon_loader::registry::RegistryPlan;
+    let mut plan = RegistryPlan::new();
+    assert!(plan.add_block("demo:ok", "minecraft:oak_log").is_ok());
+    assert!(plan.add_block("demo:bad", "oak_log").is_err());
+    assert!(plan.add_item("demo:ok_item", "minecraft:iron_ingot").is_ok());
+    assert!(plan.add_item("demo:bad_item", "minecraft:").is_err());
+    // 校验失败不能污染暂存表
+    assert_eq!(plan.blocks().len(), 1);
+    assert_eq!(plan.items().len(), 1);
+}

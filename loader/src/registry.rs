@@ -31,6 +31,8 @@ pub enum RegistryError {
     DuplicateBlock(String),
     DuplicateItem(String),
     DuplicateRecipe(String),
+    /// 模板（`minecraft:oak_log` 这类原版模板 id）不是合法标识符。
+    InvalidTemplate(String),
 }
 
 impl std::fmt::Display for RegistryError {
@@ -41,6 +43,7 @@ impl std::fmt::Display for RegistryError {
             RegistryError::DuplicateBlock(id) => write!(f, "duplicate block id: {id}"),
             RegistryError::DuplicateItem(id) => write!(f, "duplicate item id: {id}"),
             RegistryError::DuplicateRecipe(p) => write!(f, "duplicate recipe path: {p}"),
+            RegistryError::InvalidTemplate(t) => write!(f, "invalid template identifier: {t}"),
         }
     }
 }
@@ -79,6 +82,9 @@ impl RegistryPlan {
         if !validate_identifier(id) {
             return Err(RegistryError::InvalidId(id.to_string()));
         }
+        if !validate_identifier(template) {
+            return Err(RegistryError::InvalidTemplate(template.to_string()));
+        }
         if !self.block_ids.insert(id.to_string()) {
             return Err(RegistryError::DuplicateBlock(id.to_string()));
         }
@@ -92,6 +98,9 @@ impl RegistryPlan {
     pub fn add_item(&mut self, id: &str, template: &str) -> Result<(), RegistryError> {
         if !validate_identifier(id) {
             return Err(RegistryError::InvalidId(id.to_string()));
+        }
+        if !validate_identifier(template) {
+            return Err(RegistryError::InvalidTemplate(template.to_string()));
         }
         if !self.item_ids.insert(id.to_string()) {
             return Err(RegistryError::DuplicateItem(id.to_string()));

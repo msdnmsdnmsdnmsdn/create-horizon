@@ -5,9 +5,22 @@
   "name": "Create Horizon",
   "description": "机械动力（Create）在 Horizon 上的移植",
   "environment": "*",
-  "entrypoints": { "main": ["create_horizon::Mod"], "client": [], "server": [] },
-  "depends": { "horizon": ">=26.3.0" },
+  "entrypoints": {
+    "main": [
+      "create_horizon::Mod"
+    ],
+    "client": [],
+    "server": []
+  },
+  "depends": {
+    "horizon": ">=26.3.0"
+  },
   "recommends": {},
   "breaks": {},
-  "mixins": []
+  "mixins": [
+    "create:create.mixins.json"
+  ],
+  "provides": [
+    "create-api"
+  ]
 }
