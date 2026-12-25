@@ -6,7 +6,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "create:funnel"
+          "name": "create:andesite_funnel"
         }
       ],
       "conditions": [
@@ -16,5 +16,5 @@
       ]
     }
   ],
-  "random_sequence": "create:blocks/funnel"
+  "random_sequence": "create:blocks/andesite_funnel"
 }

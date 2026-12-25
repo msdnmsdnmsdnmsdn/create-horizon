@@ -183,10 +183,26 @@ pub struct ModContext<'a> {
 }
 
 impl ModContext<'_> {
+    /// 方块/物品 id 必须落在本模组自己的命名空间里（同 Fabric/Forge 的「只能注册自己命名空间」）。
+    fn check_namespace(&self, id: &str) -> Result<(), String> {
+        match id.split_once(':') {
+            Some((ns, _)) if ns == self.mod_id => Ok(()),
+            Some((ns, _)) => Err(format!(
+                "id '{id}' is in namespace '{ns}', but mod '{}' may only register '{}:*'",
+                self.mod_id, self.mod_id
+            )),
+            None => Err(format!(
+                "id '{id}' has no namespace (expected '{}:...')",
+                self.mod_id
+            )),
+        }
+    }
     pub fn block(&mut self, id: &str, template: &str) -> Result<(), String> {
+        self.check_namespace(id)?;
         self.registry.add_block(id, template).map_err(|e| e.to_string())
     }
     pub fn item(&mut self, id: &str, template: &str) -> Result<(), String> {
+        self.check_namespace(id)?;
         self.registry.add_item(id, template).map_err(|e| e.to_string())
     }
     pub fn recipe(&mut self, path: &str, json: &str) -> Result<(), String> {

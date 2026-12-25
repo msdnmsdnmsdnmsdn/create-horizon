@@ -3,14 +3,14 @@
   "category": "misc",
   "ingredients": [
     {
-      "item": "create:andesite_casing"
+      "item": "create:andesite_funnel"
     },
     {
-      "item": "create:iron_sheet"
+      "item": "create:golden_sheet"
     }
   ],
   "result": {
     "count": 1,
-    "id": "create:funnel"
+    "id": "create:brass_funnel"
   }
 }

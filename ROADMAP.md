@@ -74,7 +74,8 @@
 - ✅ 第四台加工机 **机械钻头 `create:mechanical_drill`**（`mod/src/drill.rs` + `kinetic.rs`）：模板 `minecraft:carved_pumpkin`（只有 `facing` 属性），按朝向折算轴向挂 `shaft(axis).consuming(8)`；`DrillPart` 附件 `create_horizon:drill_progress` 存进度，有转速时每 20 tick `level.destroy_block(正前方, drop=true)` 掉落；新增物品 `create:andesite_casing` 与配方（原版物品应用改成无序合成：去树皮橡木原木 + 安山合金）。
 - ✅ 第五台加工机 **机械锯 `create:mechanical_saw`**（`mod/src/saw.rs` + `kinetic.rs`）：模板 `carved_pumpkin` + `facing`，挂 `shaft(axis).consuming(8)`；有转速时用 `level.entities_in` 取正前方一格 AABB 内实体，逐个 `entity.hurt("minecraft:generic", 2.0)`；原版配方（铁板 + 安山机壳 + 铁锭，`c:plates/iron` 换成 `create:iron_sheet`）。
 - ✅ P1 传动件 **离合器 `create:clutch`**（`mod/src/clutch.rs` + `kinetic.rs`）：模板 `oak_log`（`axis`），附件 `create_horizon:clutch_engaged` 存接合状态，空手右键切换；`horizon:kinetic` 回调按状态返回 `shaft(axis)` 或 `None`（断开即不加入网络，把两端网络切断）；原版红石控制改成手点，配方照抄原版（安山机壳 + 传动杆 + 红石粉，`c:dusts/redstone` 换成 `minecraft:redstone`）。
-- ✅ 物流第三件 **漏斗 `create:funnel`**（`mod/src/funnel.rs`）：单槽容器 + 红石停用；`level.capability(&ITEMS)` + `host.transaction` 实现「从上方容器 `extract` 抽进槽、往下方容器 `insert_any` 送出、下方是空气则 `pop_resource`」；合成配方改成无序（安山机壳 + 铁板 → 1 个，原版配方未找到，标注偏离）。
+- ✅ 物流第三件 **安山漏斗 `create:andesite_funnel`**（`mod/src/funnel.rs`，id 已对齐原版 1.21 的 `andesite_funnel`）：单槽容器 + 红石停用；`level.capability(&ITEMS)` + `host.transaction` 实现「从上方容器 `extract` 抽进槽、往下方容器 `insert_any` 送出、下方是空气则 `pop_resource`」；配方改为原版（2 安山合金 + 2 干海带 → 2 个）。
+- ✅ 物流 **黄铜漏斗 `create:brass_funnel`**（`funnel.rs` 共用 `FunnelPart`）：2 槽容器 —— 槽 0 缓存、槽 1 **过滤样板**；过滤槽非空时只抽/只送同一物品 id 的东西；配方为简化版（安山漏斗 + 金板 → 1 个，原版需要黄铜锭 + 电子管，黄铜/锌/电子管链还没搬）。
 - ✅ 滑槽升级：下方是容器时用 `ITEMS` 能力 `insert_any` 送进去；红石信号锁住。
 - ✅ 离合器升级：红石信号（`best_neighbor_signal`）通电即断开，默认接合（贴原版语义），保留空手右键手动切换。
 - ✅ 产能方块 **水车 `create:water_wheel`**（`kinetic.rs` 动态能力回调）：模板 `oak_log`（`axis`），水平四向任一格贴着水/岩浆 → `generating(8 RPM, 32 SU)`，否则退化为不产能的传动杆；配方照抄原版（8 木板 + 传动杆，`minecraft:planks` 保留原版 tag）。

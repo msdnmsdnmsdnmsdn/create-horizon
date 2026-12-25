@@ -41,7 +41,7 @@ create-horizon/
 │   │   ├── mixing.rs         ← 工作盆 + 机械搅拌器（18 槽容器 + `create:mixing` 多成分配方）
 │   │   ├── logistics.rs      ← 物流（已接入：置物台 `create:depot` 单槽容器）
 │   │   ├── chute.rs          ← 滑槽 `create:chute`（单槽容器 + 下方空气时弹出物品）
-│   │   ├── funnel.rs         ← 漏斗 `create:funnel`（ITEMS 能力跨容器上吸下送 + 红石停用）
+│   │   ├── funnel.rs         ← 安山漏斗 `create:andesite_funnel` + 黄铜漏斗 `create:brass_funnel`（ITEMS 能力跨容器上吸下送 + 红石停用 + 过滤槽）
 │   │   ├── drill.rs          ← 机械钻头 `create:mechanical_drill`（按 facing 采掘正前方方块）
 │   │   ├── saw.rs            ← 机械锯 `create:mechanical_saw`（按 facing 伤害正前方一格实体）
 │   │   ├── clutch.rs         ← 离合器 `create:clutch`（空手右键切换接合/断开，断开时不加入动能网络）

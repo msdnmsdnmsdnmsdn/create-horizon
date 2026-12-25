@@ -425,3 +425,32 @@ fn duplicate_provides_are_rejected() {
     let errs = horizon_loader::resolve(&[real, thief], None, &Default::default()).unwrap_err();
     assert!(matches!(errs[0], GraphError::DuplicateProvides { .. }), "errs: {errs:?}");
 }
+
+
+#[test]
+fn registering_in_foreign_namespace_fails_the_mod() {
+    struct RogueMod;
+    impl HorizonMod for RogueMod {
+        fn on_register(&self, ctx: &mut ModContext<'_>) -> Result<(), String> {
+            ctx.block("minecraft:stolen_block", "minecraft:stone")
+        }
+    }
+    let dir = tmpdir("rogue-ns");
+    fs::create_dir_all(dir.join("rogue")).unwrap();
+    fs::write(
+        dir.join("rogue/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"rogue","version":"1.0.0","entrypoints":{"main":["rogue::Mod"]}}"#,
+    )
+    .unwrap();
+    let found = discover(&dir).unwrap();
+    let mut catalog: HashMap<String, Box<dyn HorizonMod>> = HashMap::new();
+    catalog.insert("rogue::Mod".into(), Box::new(RogueMod));
+    let bus = EventBus::new();
+    let mut host = RecordingHost::default();
+    let report = run(None, &found, &catalog, &mut host, &bus).unwrap();
+    assert!(report.loaded.is_empty());
+    assert_eq!(report.failed.len(), 1);
+    let reason = &report.failed[0].1;
+    assert!(reason.contains("namespace"), "reason: {reason}");
+    assert!(host.blocks.is_empty(), "nothing may be staged: {:?}", host.blocks);
+}

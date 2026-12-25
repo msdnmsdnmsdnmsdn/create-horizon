@@ -62,7 +62,9 @@ pub const MECHANICAL_SAW: &str = "create:mechanical_saw";
 /// 离合器（P1 传动件，红石/手点切换接合断开，逻辑见 `clutch.rs`）。
 pub const CLUTCH: &str = "create:clutch";
 /// 漏斗（P3 物流第三件，上吸下送，逻辑见 `funnel.rs`）。
-pub const FUNNEL: &str = "create:funnel";
+pub const FUNNEL: &str = "create:andesite_funnel";
+/// 黄铜漏斗（带过滤槽，逻辑同 `funnel.rs`）。
+pub const BRASS_FUNNEL: &str = "create:brass_funnel";
 /// 水车（P1 产能方块：侧面贴着水/岩浆时输出动力）。
 pub const WATER_WHEEL: &str = "create:water_wheel";
 /// 鼓风机（P1/P2 传动件：转速变成沿朝向的推力，逻辑见 `fan.rs`）。
@@ -103,7 +105,7 @@ pub const EJECTOR_IMPACT: f32 = 8.0;
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 19] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 20] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -117,6 +119,7 @@ pub const DECLARED_BLOCKS: [(&str, &str); 19] = [
     (BASIN, "minecraft:stone"),
     (CHUTE, "minecraft:stone"),
     (FUNNEL, "minecraft:stone"),
+    (BRASS_FUNNEL, "minecraft:stone"),
     // 钻头需要水平朝向 facing 属性，用只有 facing 的原版模板
     (MECHANICAL_DRILL, "minecraft:carved_pumpkin"),
     (MECHANICAL_SAW, "minecraft:carved_pumpkin"),

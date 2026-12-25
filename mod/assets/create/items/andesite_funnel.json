@@ -1,6 +1,6 @@
 {
   "model": {
     "type": "minecraft:model",
-    "model": "create:block/funnel"
+    "model": "create:block/andesite_funnel"
   }
 }

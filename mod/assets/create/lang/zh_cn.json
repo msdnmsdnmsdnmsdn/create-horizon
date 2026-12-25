@@ -19,10 +19,11 @@
   "item.create.andesite_casing": "安山机壳",
   "block.create.mechanical_saw": "机械锯",
   "block.create.clutch": "离合器",
-  "block.create.funnel": "漏斗",
   "block.create.water_wheel": "水车",
   "block.create.encased_fan": "鼓风机",
   "item.create.propeller": "螺旋桨",
   "block.create.weighted_ejector": "动力弹射器",
-  "block.create.andesite_tunnel": "安山隧道"
+  "block.create.andesite_tunnel": "安山隧道",
+  "block.create.andesite_funnel": "安山漏斗",
+  "block.create.brass_funnel": "黄铜漏斗"
 }
