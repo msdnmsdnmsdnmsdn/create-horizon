@@ -28,7 +28,7 @@ pub const MILLING_RECIPE_TYPE: &str = "create:milling";
 pub const MILL_ITEMS: [&str; 1] = ["create:wheat_flour"];
 
 /// 每轮研磨的进度与累计完成次数（随区块存档）。
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, mod_api::Wire)]
 struct MillState {
     progress: u32,
     cycles: u32,
