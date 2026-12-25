@@ -26,5 +26,17 @@
   "block.create.andesite_tunnel": "Andesite Tunnel",
   "block.create.andesite_funnel": "Andesite Funnel",
   "block.create.brass_funnel": "Brass Funnel",
-  "item.create.copper_casing": "Copper Casing"
+  "item.create.copper_casing": "Copper Casing",
+  "block.create.crushing_wheel": "Crushing Wheel",
+  "item.create.crushed_raw_iron": "Crushed Raw Iron",
+  "item.create.crushed_raw_gold": "Crushed Raw Gold",
+  "item.create.crushed_raw_copper": "Crushed Raw Copper",
+  "item.create.crushed_raw_zinc": "Crushed Raw Zinc",
+  "item.create.experience_nugget": "Nugget of Experience",
+  "item.create.raw_zinc": "Raw Zinc",
+  "item.create.zinc_ingot": "Zinc Ingot",
+  "item.create.zinc_nugget": "Zinc Nugget",
+  "item.create.brass_ingot": "Brass Ingot",
+  "item.create.brass_nugget": "Brass Nugget",
+  "item.create.brass_sheet": "Brass Sheet"
 }
