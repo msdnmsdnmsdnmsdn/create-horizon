@@ -1,6 +1,6 @@
 # 测试指南（自测用）
 
-> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（20 个方块 / 7 个物品 / 70 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
+> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（20 个方块 / 7 个物品 / 72 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
 
 ## 一、拿构建产物（.hmod）
 
@@ -32,7 +32,7 @@
 | `create:mechanical_mixer` | oak_log | 消耗 8 SU/RPM；必须放在**工作盆正上方**且转速非 0 才驱动工作盆 |
 | `create:basin` | stone | 18 槽（9 输入 / 9 输出）；上方是转动的搅拌器时按 `create:mixing` 多成分配方产出 |
 | `create:mechanical_drill` | carved_pumpkin（facing） | 有转速时每 20 tick 破坏并掉落 `facing` 正前方那一格 |
-| `create:mechanical_saw` | carved_pumpkin（facing） | 有转速时对 `facing` 正前方一格内实体造成 2 点伤害（`minecraft:generic`） |
+| `create:mechanical_saw` | carved_pumpkin（facing） | 有转速时对 `facing` 正前方一格内实体造成 2 点伤害（`minecraft:generic`）；正前方是容器（置物台/工作盆等）时，槽里有匹配 `create:cutting` 配方的物品就按 `processing_time` 锯（安山合金 → 6 传动杆，200 tick；竹木板 → 竹马赛克，20 tick） |
 | `create:encased_fan` | carved_pumpkin（facing） | 消耗 8 SU/RPM；有转速时把 `facing` 正前方 3 格内的实体（含掉落物）沿朝向推走，转速越高推得越快 |
 | `create:weighted_ejector` | carved_pumpkin（facing） | 消耗 8 SU/RPM；单槽容器（漏斗/滑槽可喂），有转速时把槽里的整叠物品沿 `facing` 前方抛出（水平 0.55–0.80、向上 0.45 格/tick） |
 
@@ -49,11 +49,12 @@
 
 `create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`、`create:propeller`
 
-## 四、配方（70 条，全在 `mod/data/create/recipe/`）
+## 四、配方（72 条，全在 `mod/data/create/recipe/`）
 - `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳、螺旋桨、鼓风机、动力弹射器、安山隧道、安山漏斗（16 条照抄原版，`c:` tag 换成具体原版物品；黄铜漏斗配方为简化版：安山漏斗 + 金板 → 黄铜漏斗）
 - `pressing/`：铁板、金板、铜板/铜锭、甘蔗→纸、草方块→土径（5 条）
 - `milling/`：原版 47 条
 - `mixing/`：安山岩 + 铁粒 → 安山合金（1 条；含流体的搅拌配方未导入）
+- `cutting/`：原版 2 条（安山合金 → 6 传动杆、竹木板 → 竹马赛克）
 
 ## 五、已知缺口（测试时视为预期现象）
 - 全部 `menu: None`：机器没有 GUI，只能靠漏斗/置物台/手动交互；

@@ -454,3 +454,38 @@ fn registering_in_foreign_namespace_fails_the_mod() {
     assert!(reason.contains("namespace"), "reason: {reason}");
     assert!(host.blocks.is_empty(), "nothing may be staged: {:?}", host.blocks);
 }
+
+
+#[test]
+fn environment_filters_mods_by_side() {
+    use horizon_loader::{discover_enabled_for_side, ModList, Side};
+    let dir = tmpdir("side");
+    fs::create_dir_all(dir.join("c")).unwrap();
+    fs::write(
+        dir.join("c/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"client-only","version":"1.0.0","environment":"client"}"#,
+    )
+    .unwrap();
+    fs::create_dir_all(dir.join("s")).unwrap();
+    fs::write(
+        dir.join("s/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"server-only","version":"1.0.0","environment":"server"}"#,
+    )
+    .unwrap();
+    fs::create_dir_all(dir.join("b")).unwrap();
+    fs::write(
+        dir.join("b/horizon.mod.json"),
+        r#"{"schemaVersion":1,"id":"both-sides","version":"1.0.0"}"#,
+    )
+    .unwrap();
+    let list = ModList::default();
+    let ids = |side: Side| -> Vec<String> {
+        discover_enabled_for_side(&dir, &list, side)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.manifest.id)
+            .collect()
+    };
+    assert_eq!(ids(Side::Client), vec!["both-sides", "client-only"]);
+    assert_eq!(ids(Side::Server), vec!["both-sides", "server-only"]);
+}

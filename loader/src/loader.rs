@@ -4,7 +4,7 @@
 use crate::bridge::{LogLevel, ModHostBridge};
 use crate::events::EventBus;
 use crate::graph::{resolve, GraphError, LoadPlan};
-use crate::manifest::{Manifest, ManifestError, MANIFEST_FILE};
+use crate::manifest::{Manifest, ManifestError, Side, MANIFEST_FILE};
 use crate::modlist::ModList;
 use crate::registry::{RecipeDecl, RegistryPlan};
 use crate::version::Version;
@@ -160,6 +160,18 @@ pub fn discover(dir: &Path) -> Result<Vec<DiscoveredMod>, DiscoverError> {
 pub fn discover_enabled(dir: &Path, list: &ModList) -> Result<Vec<DiscoveredMod>, DiscoverError> {
     let mut found = discover(dir)?;
     found.retain(|m| list.is_enabled(&m.manifest.id));
+    Ok(found)
+}
+
+/// 发现 → 去掉被 `ModList` 禁用的 → 再按 `environment` 去掉不属于 `side` 的（对应 Fabric 的
+/// `environment: "client"` / `"server"`：客户端专用模组不上服务端，反之亦然）。
+pub fn discover_enabled_for_side(
+    dir: &Path,
+    list: &ModList,
+    side: Side,
+) -> Result<Vec<DiscoveredMod>, DiscoverError> {
+    let mut found = discover_enabled(dir, list)?;
+    found.retain(|m| m.manifest.supports_side(side));
     Ok(found)
 }
 

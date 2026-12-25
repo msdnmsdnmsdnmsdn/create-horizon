@@ -39,6 +39,7 @@
 - 失败传播：依赖了失败模组的模组会被标记为失败并跳过（`depends on failed mod '...'`）
 - `ModList`（`mods.list.json`）：模组启用/禁用清单，`discover_enabled` 按清单过滤；CLI `modlist list|enable|disable` 可读写它，`check` 会跳过被禁用的模组（缺了依赖会如实报错）
 - 平铺 `*.json` 清单解析失败时静默跳过（避免把 `mods.list.json` 之类当模组）
+- 按侧加载：清单 `environment`（`"*"` / `"client"` / `"server"`）真正生效 —— `discover_enabled_for_side(dir, list, Side::Client|Server)`，CLI `check ... --side client|server` 会跳过不属于该侧的模组
 - 命名空间归属校验：`ModContext::block` / `item` 要求 id 必须形如 `<本模组 id>:...`，越界注册直接让该模组 `on_register` 失败（同 Fabric/Forge 只能注册自己命名空间的规则）
 - 虚拟模组 id `provides`（对应 Fabric `provides`）：别的模组可 `depends` 这些 id，版本按提供方模组的 `version` 算；`depends` / `recommends` / `breaks` / `loadAfter` / `loadBefore` 都认虚拟 id；两个模组提供同一个 id（或占了别人的真实 id）报 `DuplicateProvides`
 - 加载顺序约束 `loadAfter` / `loadBefore`（对应 Forge `ordering.after/before`）：在依赖拓扑序之上追加排序边，未安装的目标只给 warning，互相矛盾报 `OrderConflict`（依赖本身的环仍报 `Cycle`）

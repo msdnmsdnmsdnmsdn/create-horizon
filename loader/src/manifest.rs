@@ -148,6 +148,35 @@ impl Manifest {
     }
 }
 
+/// 运行侧（对应 Fabric 按 `environment` 只在客户端/服务端加载）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Client,
+    Server,
+}
+
+impl Side {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "client" => Some(Side::Client),
+            "server" => Some(Side::Server),
+            _ => None,
+        }
+    }
+}
+
+impl Manifest {
+    /// 清单的 `environment`（`"*"` / `"client"` / `"server"`，缺省 `"*"`）是否允许在 `side` 上加载。
+    pub fn supports_side(&self, side: Side) -> bool {
+        match self.environment.as_deref() {
+            None | Some("*") => true,
+            Some("client") => side == Side::Client,
+            Some("server") => side == Side::Server,
+            _ => false,
+        }
+    }
+}
+
 /// 模组 id 规则（类似 Fabric）：2..=64 个字符，小写字母/数字/`_`/`-`。
 pub fn validate_mod_id(id: &str) -> Result<(), String> {
     if id.len() < 2 || id.len() > 64 {

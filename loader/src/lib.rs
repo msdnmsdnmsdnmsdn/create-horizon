@@ -26,9 +26,10 @@ pub use bridge::{LogLevel, ModHostBridge, RecordingHost};
 pub use events::EventBus;
 pub use graph::{resolve, GraphError, LoadPlan};
 pub use loader::{
-    discover, discover_enabled, run, DiscoveredMod, HorizonMod, LoadReport, ModContext, Phase,
-    PhaseEvent,
+    discover, discover_enabled, discover_enabled_for_side, run, DiscoveredMod, HorizonMod,
+    LoadReport, ModContext, Phase, PhaseEvent,
 };
+pub use manifest::Side;
 pub use modlist::ModList;
 pub use manifest::{Entrypoints, Manifest, MANIFEST_FILE};
 pub use registry::RegistryPlan;

@@ -4,13 +4,13 @@
 //! - `horizon-loader modlist <mods-dir> list`：列出模组与启用/禁用状态。
 //! - `horizon-loader modlist <mods-dir> enable <id>` / `disable <id>`：改写 `mods.list.json`。
 
-use horizon_loader::{discover, resolve, ModList, Version};
+use horizon_loader::{discover, resolve, ModList, Side, Version};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("usage: horizon-loader check <mods-dir> [--engine <version>]");
+    eprintln!("usage: horizon-loader check <mods-dir> [--engine <version>] [--side client|server]");
     eprintln!("       horizon-loader modlist <mods-dir> list");
     eprintln!("       horizon-loader modlist <mods-dir> enable|disable <id>");
     ExitCode::from(2)
@@ -55,9 +55,25 @@ fn cmd_check(args: &[String]) -> ExitCode {
             m.manifest_path.display()
         );
     }
+    let side = args
+        .iter()
+        .position(|a| a == "--side")
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str);
+    let side = match side {
+        None => None,
+        Some(text) => match Side::parse(text) {
+            Some(s) => Some(s),
+            None => {
+                eprintln!("unknown side: {text} (expected client or server)");
+                return ExitCode::from(2);
+            }
+        },
+    };
     let mods: Vec<_> = mods
         .into_iter()
         .filter(|m| list.is_enabled(&m.manifest.id))
+        .filter(|m| side.map_or(true, |s| m.manifest.supports_side(s)))
         .collect();
     let sources: BTreeMap<String, String> = mods
         .iter()
