@@ -164,15 +164,15 @@ impl BlockEntityPart for FanPart {
 }
 
 /// 一条批量处理结果：产物、数量、概率（0..=1）。
-struct BulkResult {
-    item: ItemKey,
-    count: u32,
-    chance: f64,
+pub(crate) struct BulkResult {
+    pub(crate) item: ItemKey,
+    pub(crate) count: u32,
+    pub(crate) chance: f64,
 }
 
 /// 在 `create:splashing` / `create:haunting` 这类「`ingredients` + `results`」schema 的
 /// 当前生效配方里，找输入 `input` 能用的那一条（单输入）。
-fn find_create_results_recipe(
+pub(crate) fn find_create_results_recipe(
     host: &dyn Host,
     recipe_type: &str,
     input: ItemKey,
