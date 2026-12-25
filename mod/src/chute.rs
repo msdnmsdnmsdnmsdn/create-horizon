@@ -8,7 +8,7 @@
 //!   见 `docs/HORIZON-GAPS.md`。
 
 use mod_api::{
-    BlockEntityPart, BlockEntityTickEvent, Host, HostBlockStates, Registrar, ServerHost,
+    BlockEntityPart, BlockEntityTickEvent, BlockPart, Host, HostBlockStates, Registrar, ServerHost,
 };
 
 /// 滑槽的方块 id（与 `kinetic.rs` 的声明一致）。
@@ -16,6 +16,8 @@ pub const CHUTE: &str = "create:chute";
 
 /// 滑槽 Part：只做「下方是空气 → 弹出物品」这一段。
 pub struct ChutePart;
+
+impl BlockPart for ChutePart {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for ChutePart {
