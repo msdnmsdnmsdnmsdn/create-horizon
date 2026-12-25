@@ -9,12 +9,13 @@
 //!   配方文件在 `data/create/recipe/pressing/*.json`（Create 原版格式：
 //!   `ingredients: [{"item": "..."}]`、`results: [{"id": "...", "count": 1}]`）；
 //!   tick 里用 `host.recipes_of_type("create:pressing")` 取当前生效配方（支持数据包覆盖/`/reload`），
-//!   **按 JSON 现场匹配**（支持单输入 `{"item": ...}` 与单产出；`#tag` 输入暂不支持）。
+//!   再用 `host.recipe_ingredient` / `host.recipe_result` 解析：输入支持 `{"item": ...}` 与
+//!   `{"tag": ...}`（tag 会展开成物品集合再匹配），输出支持 `{"id": ..., "count": n}`。
 //! - `block_entity_tick`：`kinetic_speed_at(host, level, pos)` 转速非 0 且输入能匹配某条配方、
 //!   输出槽放得下时，进度 +1；满 [`PRESS_TICKS`] 后消耗 1 个输入、产出配方的结果。
 //!
 //! 简化点（后续替换）：
-//! - 只匹配单输入 / 单产出配方，不支持 `#tag` 与多结果；
+//! - 只匹配单输入 / 单产出配方，不支持多输入或多结果；
 //! - 槽位交互没有 GUI 菜单（`menu: None`），只能靠漏斗/管道进出；
 //! - 没有动画/音效/粒子。
 
@@ -69,8 +70,12 @@ struct PressRecipe {
 }
 
 /// 在 `create:pressing` 的当前生效配方里找输入 `input` 能用的那一条。
-/// 只看单输入（`{"item": "<id>"}`）和单产出（`{"id": "<id>", "count": n}`）。
+///
+/// 用 Horizon 的 `Host::recipe_ingredient` / `Host::recipe_result` 解析：
+/// 输入支持 `{"item": "..."}`、`{"tag": "..."}`（展开成物品集合）和纯字符串；只取单输入配方的第一条 ingredient。
+/// 输出支持 `{"id": "...", "count": n}` / 纯字符串（返回带数量的 `ItemStack`）。
 fn find_recipe(host: &dyn Host, input: ItemKey) -> Option<PressRecipe> {
+    let input_id = host.item_key_id(input);
     let recipes = host.recipes_of_type(PRESSING_RECIPE_TYPE);
     for recipe in recipes.iter() {
         let json = &recipe.json;
@@ -78,39 +83,42 @@ fn find_recipe(host: &dyn Host, input: ItemKey) -> Option<PressRecipe> {
         let Some(ingredients) = json.get("ingredients").and_then(|v| v.as_array()) else {
             continue;
         };
-        let mut matched = false;
-        for ingredient in ingredients {
-            if let Some(id) = ingredient.get("item").and_then(|v| v.as_str()) {
-                if item_key(host, id) == Some(input) {
-                    matched = true;
-                    break;
-                }
-            }
+        // 压印机在 Create 里是单输入配方；多要素配方先跳过
+        if ingredients.len() != 1 {
+            continue;
         }
-        if !matched {
+        let ingredient = &ingredients[0];
+        // 把 Create 的 ingredient 对象转成 `Host::recipe_ingredient` 认识的文本：
+        //   {"item": "a:b"} → "a:b"；{"tag": "a:b"} → "#a:b"；字符串原样
+        let Some(id_text) = ingredient
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| Some(format!("{}", ingredient.get("item")?.as_str()?)))
+            .or_else(|| Some(format!("#{}", ingredient.get("tag")?.as_str()?)))
+        else {
+            continue;
+        };
+        let Ok(Some(parsed)) = host.recipe_ingredient(&format!("\"{id_text}\"")) else {
+            continue;
+        };
+        if !parsed.items.contains(&input_id) {
             continue;
         }
 
-        if let Some(result) = json
+        let Some(result_value) = json
             .get("results")
             .and_then(|v| v.as_array())
             .and_then(|list| list.first())
-        {
-            let Some(id) = result.get("id").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            let count = result
-                .get("count")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(1)
-                .clamp(1, 99) as u32;
-            if let Some(key) = item_key(host, id) {
-                return Some(PressRecipe {
-                    result: key,
-                    count,
-                });
-            }
-        }
+        else {
+            continue;
+        };
+        let Ok(Some(result_stack)) = host.recipe_result(&result_value.to_string()) else {
+            continue;
+        };
+        return Some(PressRecipe {
+            result: result_stack.item(),
+            count: result_stack.count().clamp(1, 99),
+        });
     }
     None
 }
