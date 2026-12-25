@@ -22,7 +22,7 @@
 use mod_api::{
     AttachmentCodec, AttachmentError, AttachmentType, BlockEntityPart, BlockEntityPartState,
     BlockEntityTickEvent, BlockKey, BlockPart, Compound, Host, Identifier, ItemKey, ItemStack,
-    ModContainer, RecipeSerializersRegistrar, Registrar, ServerHost, Tag, kinetic_speed_at,
+    ModContainer, Registrar, ServerHost, Tag, kinetic_speed_at,
 };
 
 /// 压印一次需要的 tick 数。
@@ -75,7 +75,6 @@ struct PressRecipe {
 /// 输入支持 `{"item": "..."}`、`{"tag": "..."}`（展开成物品集合）和纯字符串；只取单输入配方的第一条 ingredient。
 /// 输出支持 `{"id": "...", "count": n}` / 纯字符串（返回带数量的 `ItemStack`）。
 fn find_recipe(host: &dyn Host, input: ItemKey) -> Option<PressRecipe> {
-    let input_id = host.item_key_id(input);
     let recipes = host.recipes_of_type(PRESSING_RECIPE_TYPE);
     for recipe in recipes.iter() {
         let json = &recipe.json;
@@ -101,7 +100,15 @@ fn find_recipe(host: &dyn Host, input: ItemKey) -> Option<PressRecipe> {
         let Ok(Some(parsed)) = host.recipe_ingredient(&format!("\"{id_text}\"")) else {
             continue;
         };
-        if !parsed.items.contains(&input_id) {
+        // `Ingredient::items` 是物品 id 集合；当前 `dyn Host` 上拿不到 `item_key_id`（Metadata 访问），
+        // 所以反过来把集合里的 id 解析成 `ItemKey` 与输入比较（集合很小）。
+        let matched = parsed.items.iter().any(|id| {
+            Identifier::parse(id)
+                .ok()
+                .and_then(|identifier| host.item_key(&identifier))
+                == Some(input)
+        });
+        if !matched {
             continue;
         }
 
