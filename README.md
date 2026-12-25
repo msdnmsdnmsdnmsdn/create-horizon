@@ -33,7 +33,7 @@ create-horizon/
 │   ├── Cargo.toml
 │   ├── src/
 │   │   ├── lib.rs            ← Hooks：blocks 声明 + register 能力
-│   │   ├── kinetic.rs        ← 已接入内置 horizon:kinetic 网络的 5 个动力方块
+│   │   ├── kinetic.rs        ← 已接入内置 horizon:kinetic 网络的 6 个方块（5 动力件 + 压印机应力占位）
 │   │   ├── stress.rs         ← 应力（占位，内置网络已含应力汇总）
 │   │   ├── processing.rs     ← 加工机
 │   │   ├── logistics.rs      ← 物流

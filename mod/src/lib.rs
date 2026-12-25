@@ -4,7 +4,7 @@
 //! P0 内容搬运 → P1 动力核心 → P2 加工机 → P3 物流 → P4 动态结构 → P5 列车/红石/装备 → P6 Ponder。
 //!
 //! 当前已接入（P1 第一片）：
-//! - `Hooks::blocks`：用代码声明 5 个动力方块（传动杆、小/大齿轮、创造马达、手摇曲柄）；
+//! - `Hooks::blocks`：用代码声明 6 个动力方块（传动杆、小/大齿轮、创造马达、手摇曲柄、压印机占位）；
 //! - `Hooks::register`：给它们挂 `horizon:kinetic` 能力，直接复用 Horizon 内置的转速网络
 //!   （`mod_api::KINETIC` / `FixedKineticHandler`）。
 //!
