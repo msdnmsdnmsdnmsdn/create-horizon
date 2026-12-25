@@ -5,7 +5,7 @@
 //!
 //! 当前已接入：
 //! - `Hooks::blocks`：用代码声明 7 个动力方块（传动杆、小/大齿轮、创造马达、手摇曲柄、压印机、研磨机）；
-//! - `Hooks::items`：声明加工产物 `create:iron_sheet`、`create:golden_sheet`、`create:wheat_flour`；
+//! - `Hooks::items`：声明物品 `create:iron_sheet`、`create:golden_sheet`、`create:wheat_flour`、`create:andesite_alloy`；
 //! - `Hooks::register`：给动力方块挂 `horizon:kinetic` 能力（复用 Horizon 内置转速网络），
 //!   注册自定义配方类型 `create:pressing`（`data/create/recipe/pressing/*.json`），
 //!   给手摇曲柄挂 `HandCrankPart`（空手右键摇动 → 60 tick 输出 32 RPM，`crank.rs`）；
@@ -45,6 +45,7 @@ impl Hooks for Mod {
             (processing::PRESS_ITEMS[0], "minecraft:iron_ingot"),
             (processing::PRESS_ITEMS[1], "minecraft:gold_ingot"),
             (milling::MILL_ITEMS[0], "minecraft:sugar"),
+            ("create:andesite_alloy", "minecraft:iron_ingot"),
         ] {
             event.items.push(Item::new(id, template));
         }

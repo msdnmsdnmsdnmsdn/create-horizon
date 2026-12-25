@@ -48,7 +48,8 @@ impl BlockPart for HandCrankPart {
         event: &mut UseWithoutItemEvent<'_>,
     ) -> Option<InteractionResult> {
         let click = event.click;
-        let level = host.level(click.dimension)?;
+        // ServerHost::level 按维度 id 取 LevelRef；回调宿主就是被点击方块所在维度的上下文
+        let level = host.level(host.dimension())?;
         let entity = host.block_entity_identity(level, click.pos)?;
         HandCrankPart::edit_state(host, entity, |_, ticks| {
             *ticks = CRANK_TICKS;
@@ -98,6 +99,3 @@ pub fn register(r: &mut dyn Registrar) {
     let _ = r.block_entity_part_with_state(&crank_type, HandCrankPart);
 }
 
-/// 让编译器确认 `LevelDimension` 类型被使用（回调里由 `BlockClick::dimension` 推断）。
-#[allow(dead_code)]
-fn _dimension_ty(_: LevelDimension, _: BlockKey) {}
