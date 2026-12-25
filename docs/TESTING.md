@@ -1,6 +1,6 @@
 # 测试指南（自测用）
 
-> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（20 个方块 / 8 个物品 / 98 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
+> 诚实说明：Create 完整版约 27.5 万行 Java、188 个方块，本仓库目前是**可编译的增量移植切片**（21 个方块 / 19 个物品 / 146 条配方），不是完整移植。下面列的是现在就能进游戏验证的内容，以及已知缺口。
 
 ## 一、拿构建产物（.hmod）
 
@@ -9,7 +9,7 @@
 3. 页面底部 **Artifacts** 里下载 `create-horizon-hmod`（zip，里面是一个 `.hmod` 文件）。
 4. 把 `.hmod` 放进 Horizon 的模组目录（和 Horizon 其它 mod 一样加载），开一个世界。
 
-## 二、方块清单与测试点（20 个）
+## 二、方块清单与测试点（21 个）
 
 > 所有方块/物品目前都用原版模板材质占位（`README.md` 有说明），外形不对是预期现象。
 
@@ -35,6 +35,7 @@
 | `create:mechanical_saw` | carved_pumpkin（facing） | 有转速时对 `facing` 正前方一格内实体造成 2 点伤害（`minecraft:generic`）；正前方是容器（置物台/工作盆等）时，槽里有匹配 `create:cutting` 或原版 `minecraft:stonecutting` 配方的物品就计进度锯（安山合金 → 6 传动杆，200 tick；竹木板 → 竹马赛克，20 tick；切石机配方 50 tick，例如圆石 → 石砖） |
 | `create:encased_fan` | carved_pumpkin（facing） | 消耗 8 SU/RPM；有转速时把 `facing` 正前方 3 格内的实体（含掉落物）沿朝向推走，转速越高推得越快 |
 | `create:weighted_ejector` | carved_pumpkin（facing） | 消耗 8 SU/RPM；单槽容器（漏斗/滑槽可喂），有转速时把槽里的整叠物品沿 `facing` 前方抛出（水平 0.55–0.80、向上 0.45 格/tick） |
+| `create:crushing_wheel` | oak_log（axis） | 消耗 8 SU/RPM；有转速时粉碎 `axis` 两侧邻格（1×1×1）里的掉落物实体，按 `create:crushing` 配方消耗 1 个输入并按 `chance` 掷产物（原版矿石、粗矿、砾石、羊毛等） |
 
 ### P3 物流
 | 方块 | 模板 | 行为 / 怎么测 |
@@ -45,17 +46,20 @@
 | `create:brass_funnel` | stone | 2 槽（槽 0 缓存、槽 1 过滤样板）；过滤槽放了物品后只抽/只送同物品；其余行为同安山漏斗 |
 | `create:andesite_tunnel` | carved_pumpkin（facing） | 不带槽：每 tick 把**背后**容器里的物品搬进 `facing` **前方**的容器（最多 8 个/tick）；红石通电反向 |
 
-## 三、物品（8 个，均在 `Hooks::items` 用原版物品做模板）
+## 三、物品（19 个，均在 `Hooks::items` 用原版物品做模板）
 
-`create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`、`create:propeller`、`create:copper_casing`
+原有 8 个：`create:iron_sheet`、`create:golden_sheet`、`create:copper_sheet`、`create:wheat_flour`、`create:andesite_alloy`、`create:andesite_casing`、`create:propeller`、`create:copper_casing`
 
-## 四、配方（98 条，全在 `mod/data/create/recipe/`）
-- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳、螺旋桨、鼓风机、动力弹射器、安山隧道、安山漏斗、铜机壳（17 条照抄原版或仅做材料替换，`c:` tag 换成具体原版物品；黄铜漏斗配方为简化版：安山漏斗 + 金板 → 黄铜漏斗）
-- `pressing/`：铁板、金板、铜板/铜锭、甘蔗→纸、草方块→土径（5 条）
+粉碎/洗矿/黄铜链新增 11 个：`create:crushed_raw_iron`、`create:crushed_raw_gold`、`create:crushed_raw_copper`、`create:crushed_raw_zinc`、`create:experience_nugget`、`create:raw_zinc`、`create:zinc_ingot`、`create:zinc_nugget`、`create:brass_ingot`、`create:brass_nugget`、`create:brass_sheet`
+
+## 四、配方（146 条，全在 `mod/data/create/recipe/`）
+- `crafting/`：传动杆、小/大齿轮、手摇曲柄、滑槽、漏斗、离合器、机械钻头、机械锯、安山合金、安山机壳、螺旋桨、鼓风机、动力弹射器、安山隧道、安山漏斗、铜机壳（17 条照抄原版或仅做材料替换，`c:` tag 换成具体原版物品；黄铜漏斗配方为简化版：安山漏斗 + 金板 → 黄铜漏斗）；新增粉碎轮简化配方（4 安山合金 + 2 传动杆 + 安山机壳 → 2 个，原版是机械合成）
+- `pressing/`：铁板、金板、铜板/铜锭、甘蔗→纸、草方块→土径、黄铜锭→黄铜板（6 条）
 - `milling/`：原版 47 条
-- `mixing/`：安山岩 + 铁粒 → 安山合金（1 条；含流体的搅拌配方未导入）
+- `mixing/`：安山岩 + 铁粒 → 安山合金；铜锭 + 锌锭 → 2 黄铜锭；安山岩 + 锌粒 → 安山合金（3 条；含流体的搅拌配方未导入）
+- `crushing/`：原版 40 条（矿石/深层矿石/粗矿/原矿块/砾石/羊毛/紫水晶/下界石英矿等，含 `create:crushed_raw_*` 与 `create:experience_nugget` 产物）
 - `cutting/`：原版 2 条（安山合金 → 6 传动杆、竹木板 → 竹马赛克）
-- `splashing/`：原版 6 条（砂砾/沙子/红沙/灵魂沙/冰/岩浆块；鼓风机 + 水批量洗涤，掉落物实体被气流吹过水时触发，概率产物调用关卡随机流）
+- `splashing/`：原版 10 条（砂砾/沙子/红沙/灵魂沙/冰/岩浆块 + 羊毛洗白 + 粉碎粗矿洗成粒：铁/金/锌；鼓风机 + 水批量洗涤，掉落物实体被气流吹过水时触发，概率产物调用关卡随机流）
 - `haunting/`：Create 原版 19 条（灵魂火幽匿，如 石头→蠹虫石、沙子→灵魂沙、马铃薯→毒马铃薯、砖头→下界砖 等；`haunted_bell` 需要 `create:peculiar_bell` 未导入；`blackstone` 与 `lapis_recycling` 的 `c:` tag 分别简化为 `minecraft:cobblestone` 和 `minecraft:lapis_lazuli`）
 - 鼓风机另支持原版烹饪配方（不额外导入数据）：气流路径上是岩浆 → 按 `minecraft:blasting` 批量吹炼；是火/营火 → 按 `minecraft:smoking` 批量烟熏
 
