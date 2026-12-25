@@ -6,5 +6,7 @@
   "block.create.hand_crank": "Hand Crank",
   "block.create.mechanical_press": "Mechanical Press",
   "item.create.iron_sheet": "Iron Sheet",
-  "item.create.golden_sheet": "Golden Sheet"
+  "item.create.golden_sheet": "Golden Sheet",
+  "block.create.millstone": "Millstone",
+  "item.create.wheat_flour": "Wheat Flour"
 }

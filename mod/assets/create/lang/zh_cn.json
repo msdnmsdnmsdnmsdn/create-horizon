@@ -6,5 +6,7 @@
   "block.create.hand_crank": "手摇曲柄",
   "block.create.mechanical_press": "机械压印机",
   "item.create.iron_sheet": "铁板",
-  "item.create.golden_sheet": "金板"
+  "item.create.golden_sheet": "金板",
+  "block.create.millstone": "研磨机",
+  "item.create.wheat_flour": "小麦粉"
 }

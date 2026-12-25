@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "create:block/millstone",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y": {
+      "model": "create:block/millstone"
+    },
+    "axis=z": {
+      "model": "create:block/millstone",
+      "x": 90
+    }
+  }
+}

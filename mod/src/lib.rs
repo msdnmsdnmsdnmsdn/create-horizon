@@ -4,11 +4,13 @@
 //! P0 内容搬运 → P1 动力核心 → P2 加工机 → P3 物流 → P4 动态结构 → P5 列车/红石/装备 → P6 Ponder。
 //!
 //! 当前已接入：
-//! - `Hooks::blocks`：用代码声明 6 个动力方块（传动杆、小/大齿轮、创造马达、手摇曲柄、压印机占位）；
-//! - `Hooks::items`：声明压印机产物 `create:iron_sheet`、`create:golden_sheet`；
+//! - `Hooks::blocks`：用代码声明 7 个动力方块（传动杆、小/大齿轮、创造马达、手摇曲柄、压印机、研磨机）；
+//! - `Hooks::items`：声明加工产物 `create:iron_sheet`、`create:golden_sheet`、`create:wheat_flour`；
 //! - `Hooks::register`：给动力方块挂 `horizon:kinetic` 能力（复用 Horizon 内置转速网络），
 //!   注册自定义配方类型 `create:pressing`（`data/create/recipe/pressing/*.json`），
-//!   给机械压印机挂容器（2 槽）+ `MechanicalPressPart`（进度状态 + tick 按配方压印）。
+//!   给机械压印机挂容器（2 槽）+ `MechanicalPressPart`（进度状态 + tick 按配方压印）；
+//!   注册自定义配方类型 `create:milling`（`data/create/recipe/milling/*.json`），
+//!   给研磨机挂容器（2 槽）+ `MillstonePart`（进度/周期状态 + tick 按配方研磨、处理概率产物）。
 //!
 //! 写更多代码前先读 Horizon 文档 `docs/modding/src/start/writing-hooks.md` 与
 //! `concepts/parts/block-entity-types.md`，并用 `cargo horizon-mod hooks <关键字>`
@@ -19,6 +21,7 @@ use mod_api::{self, BlocksEvent, Hooks, Item, ItemsEvent, RegistrationContext, R
 mod contraptions;
 mod kinetic;
 mod logistics;
+mod milling;
 mod ponder;
 mod processing;
 mod stress;
@@ -39,6 +42,7 @@ impl Hooks for Mod {
         for (id, template) in [
             (processing::PRESS_ITEMS[0], "minecraft:iron_ingot"),
             (processing::PRESS_ITEMS[1], "minecraft:gold_ingot"),
+            (milling::MILL_ITEMS[0], "minecraft:sugar"),
         ] {
             event.items.push(Item::new(id, template));
         }
@@ -48,5 +52,6 @@ impl Hooks for Mod {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         kinetic::register(r);
         processing::register(r);
+        milling::register(r);
     }
 }

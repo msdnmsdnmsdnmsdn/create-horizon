@@ -42,7 +42,7 @@
 
 **进度（2026-12-25）**
 - ✅ 核心算法单测在 `core/`：`KinematicGraph::propagate`（BFS 转速传播、环/多源冲突停转、应力容量/过载停转）与 `StressBalance`，13 个单测通过；**仅作参考实现**。
-- ✅ **接入 Horizon 内置 `horizon:kinetic` 网络**（`mod/src/kinetic.rs`）：代码声明 6 个方块（`create:shaft`、`create:cogwheel`、`create:large_cogwheel`、`create:creative_motor`、`create:hand_crank`、`create:mechanical_press`，模板 `minecraft:oak_log` 带 `axis`），用 `r.block_capability(&KINETIC, ...)` + `FixedKineticHandler` 回答 `KineticNode::{shaft,cog}`；创造马达 64 RPM/无限应力，手摇曲柄 32 RPM/8 应力，大齿轮 factor 2，压印机占位消耗 8 SU/RPM。配套 blockstate/model/物品模型/掉落表/语言文件已放 `mod/assets`、`mod/data`，CI 的 `check`/`build` 一并验证。
+- ✅ **接入 Horizon 内置 `horizon:kinetic` 网络**（`mod/src/kinetic.rs`）：代码声明 7 个方块（`create:shaft`、`create:cogwheel`、`create:large_cogwheel`、`create:creative_motor`、`create:hand_crank`、`create:mechanical_press`、`create:millstone`，模板 `minecraft:oak_log` 带 `axis`），用 `r.block_capability(&KINETIC, ...)` + `FixedKineticHandler` 回答 `KineticNode::{shaft,cog}`；创造马达 64 RPM/无限应力，手摇曲柄 32 RPM/8 应力，大齿轮 factor 2，压印机占位消耗 8 SU/RPM。配套 blockstate/model/物品模型/掉落表/语言文件已放 `mod/assets`、`mod/data`，CI 的 `check`/`build` 一并验证。
 - ⬜ 待做：手摇曲柄改成右键短时驱动；大齿轮 2×2 形状；转速同步到客户端 + 旋转模型渲染；护目镜 HUD 读数；加一个应力消耗方块（如压印机）打通「过载停转」验收。
 
 > 备注：上游 `kinetic` 模块文档明确不含变速箱/离合（自行用自定义 `KineticHandler` 建模）、不含 contraption、不替模组把速度同步到客户端。
@@ -66,8 +66,9 @@
 **进度（2026-12-25）**
 - ✅ 第一台加工机 **机械压印机**（`mod/src/processing.rs`）：`block_container` 2 槽容器（槽 0 输入铁锭、槽 1 输出铁板，漏斗可进出）；`MechanicalPressPart`（`BlockPart` + `BlockEntityPart` + `BlockEntityPartState<u32>` 进度存档）；`block_entity_tick` 用 `kinetic_speed_at` 判断是否有转速，有动力且槽位满足时 100 tick 消耗 1 铁锭产出 1 铁板（`create:iron_sheet` 在 `Hooks::items` 声明，模型/语言文件已加）。
 - ✅ 配方数据驱动：注册自定义配方类型 `create:pressing` + 原始 JSON 序列化器，配方在 `mod/data/create/recipe/pressing/*.json`（铁锭→铁板、金锭→金板，产物 `create:iron_sheet` / `create:golden_sheet`）；tick 里用 `host.recipes_of_type("create:pressing")` 读当前生效配方（支持数据包覆盖/`/reload`），再用 `host.recipe_ingredient` / `host.recipe_result` 解析，输入支持 `{"item": ...}` 与 `{"tag": ...}`（tag 展开匹配），输出支持 `{"id": ..., "count": n}`。
-- ⚠️ 简化：只匹配单输入 / 单产出配方；无 GUI（`menu: None`）；无动画/音效。
-- ⬜ 待做：多输入/多结果配方、机器 GUI 菜单、更多加工机（搅拌、研磨等）、把手写模板换回 Create 的方块形状与贴图。
+- ✅ 第二台加工机 **研磨机**（`mod/src/milling.rs` + `kinetic.rs` 里 `create:millstone` 消耗 8 SU/RPM）：同样的 2 槽容器 + `MillstonePart`（附件 `create_horizon:mill_progress` 存 `{progress, cycles}`，随区块存档）；注册 `create:milling` 配方类型 + 原始序列化器，`data/create/recipe/milling/{wheat,bone,coal,andesite,gravel}.json` 照抄 Create 原版（含 `processing_time` 与 `chance` 额外产物）；tick 按 `processing_time` 计时，`chance < 1` 的结果用 `坐标 ^ cycles` 做 xorshift32 确定性掷骰；产物 `create:wheat_flour` 已在 `Hooks::items` 声明。
+- ⚠️ 简化：只匹配单输入配方；研磨机多结果按顺序塞唯一输出槽（不同物品的额外产物会被丢弃）；无 GUI（`menu: None`）；无动画/音效。
+- ⬜ 待做：多输入/多结果槽位、机器 GUI 菜单、更多加工机（搅拌、粉碎轮等）、把手写模板换回 Create 的方块形状与贴图。
 
 **做什么**
 - 传动件：gearbox / vertical gearbox、clutch、gearshift、encased chain drive、adjustable chain drive、belt（传送带与滑轮，含物品运输见 P3）、sequenced gearshift、speed controller、rotation speed controller。

@@ -18,6 +18,7 @@
 //! | `create:creative_motor` | `shaft(axis).generating(64, 1e9)` | 创造马达：64 RPM，无限应力容量 |
 //! | `create:hand_crank` | `shaft(axis).generating(32, 8)` | 手摇曲柄：先做成常转 32 RPM / 8 应力（Create 原版是手动摇） |
 //! | `create:mechanical_press` | `shaft(axis).consuming(8)` | 机械压印机占位：只消耗应力，用来验证过载停转（手摇曲柄 8 应力容量带动 32 RPM 的压印机 256 消耗 → 停转） |
+//! | `create:millstone` | `shaft(axis).consuming(8)` | 研磨机：消耗 8 SU/RPM，配合 `milling.rs` 的 `create:milling` 配方 |
 //!
 //! 待做（下一步）：
 //! - 大齿轮占 2×2 格（需要多方块/形状与碰撞）；
@@ -38,6 +39,8 @@ pub const CREATIVE_MOTOR: &str = "create:creative_motor";
 pub const HAND_CRANK: &str = "create:hand_crank";
 /// 机械压印机（P2 第一台加工机；现在先只有应力消耗，用来验证过载停转）。
 pub const MECHANICAL_PRESS: &str = "create:mechanical_press";
+/// 研磨机（P2 第二台加工机，配方见 `milling.rs`）。
+pub const MILLSTONE: &str = "create:millstone";
 
 /// 创造马达输出转速（RPM）。
 pub const CREATIVE_MOTOR_RPM: f32 = 64.0;
@@ -51,18 +54,21 @@ pub const HAND_CRANK_CAPACITY: f32 = 8.0;
 pub const LARGE_COG_FACTOR: f32 = 2.0;
 /// 机械压印机的应力消耗（Create 里压印机是 8 SU / RPM）。
 pub const PRESS_IMPACT: f32 = 8.0;
+/// 研磨机的应力消耗（Create 里研磨机是 8 SU / RPM）。
+pub const MILL_IMPACT: f32 = 8.0;
 
 /// 声明到世界的方块（`Hooks::blocks` 里逐条 `Block::new(id, template)`）。
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 6] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 7] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
     (CREATIVE_MOTOR, "minecraft:oak_log"),
     (HAND_CRANK, "minecraft:oak_log"),
     (MECHANICAL_PRESS, "minecraft:oak_log"),
+    (MILLSTONE, "minecraft:oak_log"),
 ];
 
 /// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。
@@ -95,10 +101,15 @@ pub fn register(r: &mut dyn Registrar) {
     let motor: BlockKey = r.block_key(CREATIVE_MOTOR);
     let crank: BlockKey = r.block_key(HAND_CRANK);
     let press: BlockKey = r.block_key(MECHANICAL_PRESS);
+    let mill: BlockKey = r.block_key(MILLSTONE);
 
     r.block_capability(&KINETIC, &press, |host, _side, state, _be| {
         let axis = axis_of(host, state);
         Some(fixed(KineticNode::shaft(axis).consuming(PRESS_IMPACT)))
+    });
+    r.block_capability(&KINETIC, &mill, |host, _side, state, _be| {
+        let axis = axis_of(host, state);
+        Some(fixed(KineticNode::shaft(axis).consuming(MILL_IMPACT)))
     });
 
     r.block_capability(&KINETIC, &shaft, |host, _side, state, _be| {
