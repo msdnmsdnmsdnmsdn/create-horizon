@@ -11,5 +11,7 @@
   "item.create.wheat_flour": "小麦粉",
   "item.create.andesite_alloy": "安山合金",
   "block.create.depot": "置物台",
-  "item.create.copper_sheet": "铜板"
+  "item.create.copper_sheet": "铜板",
+  "block.create.basin": "工作盆",
+  "block.create.mechanical_mixer": "机械搅拌器"
 }

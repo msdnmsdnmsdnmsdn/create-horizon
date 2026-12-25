@@ -19,6 +19,7 @@
 //! | `create:hand_crank` | `shaft(axis).generating(32, 8)` / 空闲时 `shaft(axis)` | 手摇曲柄：右键摇动后 60 tick 内输出 32 RPM / 8 应力（`crank.rs`） |
 //! | `create:mechanical_press` | `shaft(axis).consuming(8)` | 机械压印机占位：只消耗应力，用来验证过载停转（手摇曲柄 8 应力容量带动 32 RPM 的压印机 256 消耗 → 停转） |
 //! | `create:millstone` | `shaft(axis).consuming(8)` | 研磨机：消耗 8 SU/RPM，配合 `milling.rs` 的 `create:milling` 配方 |
+//! | `create:mechanical_mixer` | `shaft(axis).consuming(8)` | 机械搅拌器：消耗 8 SU/RPM，放在工作盆上方时驱动 `mixing.rs` 的 `create:mixing` 配方 |
 //!
 //! 待做（下一步）：
 //! - 大齿轮占 2×2 格（需要多方块/形状与碰撞）；
@@ -42,6 +43,10 @@ pub const MECHANICAL_PRESS: &str = "create:mechanical_press";
 pub const MILLSTONE: &str = "create:millstone";
 /// 置物台（P3 物流第一件：单槽容器，不接动力网络）。
 pub const DEPOT: &str = "create:depot";
+/// 工作盆（P2 搅拌配方容器，逻辑见 `mixing.rs`）。
+pub const BASIN: &str = "create:basin";
+/// 机械搅拌器（P2：给下方工作盆提供动力）。
+pub const MECHANICAL_MIXER: &str = "create:mechanical_mixer";
 
 /// 创造马达输出转速（RPM）。
 pub const CREATIVE_MOTOR_RPM: f32 = 64.0;
@@ -57,12 +62,14 @@ pub const LARGE_COG_FACTOR: f32 = 2.0;
 pub const PRESS_IMPACT: f32 = 8.0;
 /// 研磨机的应力消耗（Create 里研磨机是 8 SU / RPM）。
 pub const MILL_IMPACT: f32 = 8.0;
+/// 机械搅拌器的应力消耗（Create 里搅拌器是 8 SU / RPM）。
+pub const MIXER_IMPACT: f32 = 8.0;
 
 /// 声明到世界的方块（`Hooks::blocks` 里逐条 `Block::new(id, template)`）。
 ///
 /// 模板统一先用 `minecraft:oak_log`：它带 `axis=x|y|z` 状态属性，创建后自动有朝向；
 /// 真正的形状/碰撞/旋转渲染后续再替换（大齿轮需要自定义 2×2 形状）。
-pub const DECLARED_BLOCKS: [(&str, &str); 8] = [
+pub const DECLARED_BLOCKS: [(&str, &str); 10] = [
     (SHAFT, "minecraft:oak_log"),
     (COGWHEEL, "minecraft:oak_log"),
     (LARGE_COGWHEEL, "minecraft:oak_log"),
@@ -70,8 +77,10 @@ pub const DECLARED_BLOCKS: [(&str, &str); 8] = [
     (HAND_CRANK, "minecraft:oak_log"),
     (MECHANICAL_PRESS, "minecraft:oak_log"),
     (MILLSTONE, "minecraft:oak_log"),
-    // 置物台不需要轴向状态，直接用普通方块模板
+    (MECHANICAL_MIXER, "minecraft:oak_log"),
+    // 置物台 / 工作盆不需要轴向状态，直接用普通方块模板
     (DEPOT, "minecraft:stone"),
+    (BASIN, "minecraft:stone"),
 ];
 
 /// 把方块声明推给负载内容准入器。放在 `Hooks::blocks` 里调用。
@@ -105,6 +114,7 @@ pub fn register(r: &mut dyn Registrar) {
     let crank: BlockKey = r.block_key(HAND_CRANK);
     let press: BlockKey = r.block_key(MECHANICAL_PRESS);
     let mill: BlockKey = r.block_key(MILLSTONE);
+    let mixer: BlockKey = r.block_key(MECHANICAL_MIXER);
 
     r.block_capability(&KINETIC, &press, |host, _side, state, _be| {
         let axis = axis_of(host, state);
@@ -113,6 +123,10 @@ pub fn register(r: &mut dyn Registrar) {
     r.block_capability(&KINETIC, &mill, |host, _side, state, _be| {
         let axis = axis_of(host, state);
         Some(fixed(KineticNode::shaft(axis).consuming(MILL_IMPACT)))
+    });
+    r.block_capability(&KINETIC, &mixer, |host, _side, state, _be| {
+        let axis = axis_of(host, state);
+        Some(fixed(KineticNode::shaft(axis).consuming(MIXER_IMPACT)))
     });
 
     r.block_capability(&KINETIC, &shaft, |host, _side, state, _be| {

@@ -11,5 +11,7 @@
   "item.create.wheat_flour": "Wheat Flour",
   "item.create.andesite_alloy": "Andesite Alloy",
   "block.create.depot": "Depot",
-  "item.create.copper_sheet": "Copper Sheet"
+  "item.create.copper_sheet": "Copper Sheet",
+  "block.create.basin": "Basin",
+  "block.create.mechanical_mixer": "Mechanical Mixer"
 }

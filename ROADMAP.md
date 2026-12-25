@@ -69,9 +69,10 @@
 - ✅ 配方数据驱动：注册自定义配方类型 `create:pressing` + 原始 JSON 序列化器，配方在 `mod/data/create/recipe/pressing/*.json`（铁锭→铁板、金锭→金板，产物 `create:iron_sheet` / `create:golden_sheet`）；tick 里用 `host.recipes_of_type("create:pressing")` 读当前生效配方（支持数据包覆盖/`/reload`），再用 `host.recipe_ingredient` / `host.recipe_result` 解析，输入支持 `{"item": ...}` 与 `{"tag": ...}`（tag 展开匹配），输出支持 `{"id": ..., "count": n}`。
 - ✅ 第二台加工机 **研磨机**（`mod/src/milling.rs` + `kinetic.rs` 里 `create:millstone` 消耗 8 SU/RPM）：同样的 2 槽容器 + `MillstonePart`（附件 `create_horizon:mill_progress` 存 `{progress, cycles}`，随区块存档）；注册 `create:milling` 配方类型 + 原始序列化器，`data/create/recipe/milling/{wheat,bone,coal,andesite,gravel}.json` 照抄 Create 原版（含 `processing_time` 与 `chance` 额外产物）；tick 按 `processing_time` 计时，`chance < 1` 的结果用 `坐标 ^ cycles` 做 xorshift32 确定性掷骰；产物 `create:wheat_flour` 已在 `Hooks::items` 声明。
 - ✅ 配方扩容：整包照抄 Create 生成的 **全部 47 条 `create:milling` 配方**（`data/create/recipe/milling/`，全部单输入，含 `#minecraft:wool` 这类 tag 输入与 `chance` 额外产物）；压印机补 `create:copper_sheet`（铜锭→铜板，物品已声明）。
+- ✅ 第三台加工机 **机械搅拌器 + 工作盆**（`mod/src/mixing.rs` + `kinetic.rs` 的 `create:mechanical_mixer` / `create:basin`）：工作盆 18 槽容器（0..9 输入、9..18 输出），`BasinPart` 附件 `create_horizon:basin_progress` 存 `{progress, cycles}`；tick 读上方方块状态：是机械搅拌器且在转（`kinetic_speed_at > 0`）时，用 `host.recipes_of_type("create:mixing")` 匹配多成分配方（支持 `#tag` 与 `count`，流体成分的配方跳过），`processing_time` 缺省 100，`chance` 结果掷骰；`data/create/recipe/mixing/andesite_alloy.json`（安山岩 + 铁粒 → 安山合金）。搅拌器是消耗 8 SU/RPM 的节点，产能不能单独存在（必须放工作盆正上方）。
 - ✅ 生存合成链：照抄 Create 原版 `minecraft:crafting_shaped` / `shapeless` 配方（`data/create/recipe/crafting/`）：安山合金（安山岩 + 铁粒，tag 用原版 `minecraft:iron_nuggets`）、传动杆（2 安山合金 → 8）、小齿轮 / 大齿轮（传动杆 + 木板）、手摇曲柄；`create:andesite_alloy` 物品已声明（模板铁锭）。
 - ⚠️ 简化：只匹配单输入配方；研磨机多结果按顺序塞唯一输出槽（不同物品的额外产物会被丢弃）；无 GUI（`menu: None`）；无动画/音效。
-- ⬜ 待做：多输入/多结果槽位、机器 GUI 菜单、更多加工机（搅拌、粉碎轮等）、把手写模板换回 Create 的方块形状与贴图。
+- ⬜ 待做：机器 GUI 菜单、更多加工机（粉碎轮、动力锯等）、流体成分的搅拌/加热需求、把手写模板换回 Create 的方块形状与贴图。
 
 **做什么**
 - 传动件：gearbox / vertical gearbox、clutch、gearshift、encased chain drive、adjustable chain drive、belt（传送带与滑轮，含物品运输见 P3）、sequenced gearshift、speed controller、rotation speed controller。
