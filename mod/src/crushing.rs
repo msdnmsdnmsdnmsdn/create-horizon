@@ -18,7 +18,7 @@
 
 use mod_api::{
     BlockEntityPart, BlockEntityTickEvent, BlockMetadata, BlockPart, BlockState, Direction,
-    EntityRef, Host, ItemKey, ItemStack, RandomSource, Registrar, ServerHost,
+    EntityRef, Host, HostBlockStates, ItemKey, ItemStack, RandomSource, Registrar, ServerHost,
     kinetic_speed_at,
 };
 
