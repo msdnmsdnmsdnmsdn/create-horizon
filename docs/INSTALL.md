@@ -22,33 +22,28 @@ horizon-loader install <path> --version 1.21.1 \
 - 新版本 id 默认是 `horizon-loader-<loader-version>-<原版本>`（对应 Fabric 的 `fabric-loader-<ver>-<mcver>`），可用 `--name` 自定义；
 - 目标文件夹已存在会报错（`TargetExists`），`--force` 才覆盖；`--dry-run` 只打印计划不写盘。
 
-## 图形化界面
+## 原生窗口界面
 
 ```bash
-horizon-loader gui [<path>] [--port 7878] [--host 127.0.0.1] [--no-open]
+horizon-loader gui [<path>]
 ```
 
-启动后监听 `http://127.0.0.1:7878`（`--port 0` 自动挑空闲端口，默认尝试用系统浏览器打开；`--no-open` 不打开）。
-页面是编进二进制的单文件 HTML（`loader/src/gui.html`，无外部依赖、离线可用），流程：
+打开一个真正的桌面窗口（Rust egui/eframe，不套 Web、不需要浏览器），流程与 Fabric Installer 一致：
 
-1. **选择目录**：手动输入路径，或点「浏览…」逐级进入目录（弹窗里会标注「Minecraft 目录 / versions 目录 / 版本文件夹」），
-   点「选择当前文件夹」后自动加载版本；也可通过 `/?path=...` 预填。
-2. **选择版本**：列出目录里的版本（带 `已注入加载器` / `有 jar` / `inheritsFrom` 标记），点选一个。
-3. **安装选项**：新版本名（自动填 `horizon-loader-<加载器版本>-<所选版本>`，可改）、加载器版本、加载器 jar（可选）、
-   是否写 `launcher_profiles.json`、是否覆盖已存在版本。
-4. **预览 / 开始安装**：预览不写盘；安装后显示新版本 id、创建的文件列表、重命名的 jar、注入字段、库/启动配置与警告，并刷新版本列表。
+1. **选择目录**：输入框填 `.minecraft` / `versions/` / 某个版本文件夹，或点「浏览…」在窗口内的文件夹选择器里逐级点选
+   （会提示「检测到 Minecraft 目录 / versions 目录 / 版本文件夹」），点「选择当前文件夹」自动加载版本；
+   在路径框里按回车等同于点「加载版本」。
+2. **选择版本**：列出目录里的版本（显示 `[已注入加载器 / 有 jar]` 标记与路径），点选一个。
+3. **安装选项**：新版本名称（自动填 `horizon-loader-<加载器版本>-<所选版本>`，可改；手动改过后不再自动覆盖）、
+   加载器版本、加载器 jar（可选）、是否写 `launcher_profiles.json`、是否覆盖已存在版本。
+4. **仅预览（不写入）/ 开始安装**：结果区显示所选版本、新版本 id、创建目录、重命名的 jar、注入字段、加载器 jar、
+   启动配置、复制的文件列表与警告；安装成功后自动刷新版本列表并保留当前选中。
 
-HTTP API（本地 GUI 使用，也可脚本调用）：
+中文字体会自动从系统字体里找一份（Linux 的 DroidSansFallback / Noto Sans CJK、Windows 的微软雅黑 / 黑体、
+macOS 的苹方等），找不到时界面仍可用但中文可能显示为方框。
 
-| 路由 | 说明 |
-|---|---|
-| `GET /` | 安装器页面 |
-| `GET /api/info` | `{ loaderVersion, mainClass, libraryName }` |
-| `GET /api/state?path=` | 检查路径并返回版本列表、目录布局（`versionsDir` / `minecraftRoot` / `directVersion`） |
-| `GET /api/fs?path=` | 目录浏览：子目录、父目录、`kind: {minecraftRoot, versionFolder, versionsDir}` |
-| `POST /api/install` | 请求体 `{path, version?, newId?, loaderVersion?, loaderJar?, profile?, force?, dryRun?}`，返回 `{ok, report}` 或 `{ok:false, error}` |
-
-安全：默认只绑定 `127.0.0.1`；改成其他 `--host` 会打印警告（无鉴权，仅本机使用）。
+纯逻辑（状态加载/选版本/预览/安装/目录浏览/结果文本）都在 `window.rs` 的 `LauncherState` 等结构里，由 CI 里的单元测试覆盖；
+绘制部分只依赖 `eframe`。
 
 ## 安装做了什么
 
@@ -97,4 +92,4 @@ install ok
   对应的 JVM 启动 jar 需要单独提供（`--loader-jar` 或从库仓库获取），仓库里的 Rust `horizon-loader` 是加载器工具本身，不是 JVM jar。
 - 没有做 Fabric Installer 的联网下载（Fabric maven 上的 loader jar、intermediary mappings 等）；不修改 `selectedProfile`。
 - 不做版本兼容性判断（例如拦截不支持的 MC 版本），完全按选择的版本来。
-- GUI 是本地 Web 界面（起本机 HTTP 服务），不是原生桌面窗口；没有做拖拽文件或在线安装列表。
+- GUI 是原生桌面窗口（eframe），没有拖拽文件、在线安装列表；无中文字体的极简系统上中文可能显示为方框。

@@ -66,13 +66,13 @@
 horizon-loader versions <version-dir|versions-dir|minecraft-dir>
 horizon-loader install <path> --version 1.21.1 [--name <new-id>] [--loader-jar <path>] [--no-profile] [--force] [--dry-run]
 
-# 图形化安装器（本地网页 UI，只监听 127.0.0.1；默认自动开浏览器）
-horizon-loader gui [<path>] [--port 7878] [--host 127.0.0.1] [--no-open]
+# 原生窗口安装器（egui/eframe 桌面窗口，不是网页、不走浏览器）
+horizon-loader gui [<path>]
 ```
 
-`gui` 会起一个本机 HTTP 服务并内嵌单文件页面：左边输入/浏览选择 `.minecraft` 或版本文件夹 → 列出可选版本 →
-设置新版本名、loader 版本、loader jar、是否写入启动配置/覆盖 → 「预览」或「开始安装」，
-接口为 `/api/info`、`/api/state`、`/api/fs`（目录浏览）、`/api/install`。
+`gui` 打开真正的桌面窗口：输入路径或点「浏览…」用内置文件夹选择窗逐级点选 → 列出可选版本（标记 `已注入加载器` /
+`有 jar` / `inheritsFrom`）→ 设置新版本名、loader 版本、loader jar、是否写入启动配置/覆盖 →
+「仅预览（不写入）」或「开始安装」→ 结果显示复制的文件、重命名的 jar、注入字段与警告。
 
 - 选中的版本文件夹被复制到 `versions/<new-id>/`（jar 重命名为 `<new-id>.jar`，其余文件原样复制，原版本不动）；
 - 注入 `<new-id>.json`：`id` / `inheritsFrom` / `mainClass`（`org.horizon.loader.launch.Main`）/ `libraries`（`org.horizon:horizon-loader:<ver>`）/ `arguments.jvm`（`-Dhorizon.loader.version=...`、`-DFabricMcEmu=net.minecraft.client.main.Main`）/ `horizonLoader` 元信息；
@@ -102,8 +102,8 @@ cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mod
 cargo run --manifest-path loader/Cargo.toml -- versions <minecraft-dir>
 cargo run --manifest-path loader/Cargo.toml -- install <minecraft-dir> --version 1.21.1
 
-# 图形化安装器（浏览器打开 http://127.0.0.1:7878）
-cargo run --manifest-path loader/Cargo.toml -- gui <minecraft-dir> --no-open
+# 原生窗口安装器（桌面窗口）
+cargo run --manifest-path loader/Cargo.toml -- gui <minecraft-dir>
 ```
 
 ## 现状 / 没做的

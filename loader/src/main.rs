@@ -6,8 +6,8 @@
 
 use horizon_loader::config::set_path;
 use horizon_loader::fabric::{FabricBuiltins, FabricEnvironment, NativeSupport};
-use horizon_loader::gui::{self, ServeOptions};
 use horizon_loader::install::{self, InstallRequest, VersionSummary};
+use horizon_loader::window;
 use horizon_loader::{discover, resolve, ConfigStore, ModList, Side, Version};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "       horizon-loader install <version-dir|versions-dir|minecraft-dir> [--version <id>] [--name <new-id>] [--loader-version <ver>] [--loader-jar <path>] [--no-profile] [--force] [--dry-run]"
     );
-    eprintln!("       horizon-loader gui [<path>] [--port 7878] [--host 127.0.0.1] [--no-open]");
+    eprintln!("       horizon-loader gui [<path>]");
     ExitCode::from(2)
 }
 
@@ -520,46 +520,17 @@ fn cmd_install(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `gui`：启动本地图形化安装器（网页 UI），流程同 Fabric Installer。
+/// `gui`：启动原生窗口安装器（egui/eframe，真正的桌面窗口，不套 Web）。
 fn cmd_gui(args: &[String]) -> ExitCode {
-    let mut opts = ServeOptions::new(env!("CARGO_PKG_VERSION"));
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--port" => {
-                let Some(v) = args.get(i + 1) else { return usage(); };
-                match v.parse::<u16>() {
-                    Ok(p) => opts.port = p,
-                    Err(_) => {
-                        eprintln!("invalid port: {v}");
-                        return ExitCode::from(2);
-                    }
-                }
-                i += 2;
-            }
-            "--host" => {
-                let Some(v) = args.get(i + 1) else { return usage(); };
-                opts.host = v.clone();
-                i += 2;
-            }
-            "--no-open" => {
-                opts.open_browser = false;
-                i += 1;
-            }
-            other if other.starts_with("--") => {
-                eprintln!("unknown option: {other}");
-                return usage();
-            }
-            other => {
-                opts.initial_path = Some(PathBuf::from(other));
-                i += 1;
-            }
+    let mut initial: Option<PathBuf> = None;
+    for a in args.iter().skip(1) {
+        if a.starts_with("--") {
+            eprintln!("unknown option for gui: {a}");
+            return usage();
         }
+        initial = Some(PathBuf::from(a));
     }
-    if opts.host != "127.0.0.1" && opts.host != "localhost" && opts.host != "::1" {
-        eprintln!("warning: GUI 监听在 {}，局域网内其他机器也能访问；仅本机使用建议保持 127.0.0.1", opts.host);
-    }
-    match gui::serve(opts) {
+    match window::run(initial, env!("CARGO_PKG_VERSION")) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("gui error: {e}");

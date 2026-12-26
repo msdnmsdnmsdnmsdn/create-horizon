@@ -18,7 +18,6 @@ pub mod config;
 pub mod fabric;
 pub mod events;
 pub mod graph;
-pub mod gui;
 pub mod install;
 pub mod jar;
 pub mod loader;
@@ -26,6 +25,7 @@ pub mod manifest;
 pub mod modlist;
 pub mod registry;
 pub mod version;
+pub mod window;
 
 pub use bridge::{LogLevel, ModHostBridge, RecordingHost};
 pub use config::ConfigStore;
