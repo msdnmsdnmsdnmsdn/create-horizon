@@ -672,7 +672,7 @@ impl FabricModJson {
             load_before: Vec::new(),
         };
         manifest
-            .validate()
+            .validate_fabric()
             .map_err(|e| FabricMetaError::Manifest(e.to_string()))?;
         Ok(manifest)
     }

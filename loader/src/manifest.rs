@@ -1,6 +1,6 @@
 //! `horizon.mod.json` 清单：格式借 Fabric 的 `fabric.mod.json`（id/version/entrypoints/depends）。
 
-use crate::version::{Version, VersionError};
+use crate::version::Version;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -125,7 +125,17 @@ impl Manifest {
         Ok(manifest)
     }
 
+    /// 校验清单（Horizon 原生清单要求版本号是严格 SemVer）。
     pub fn validate(&self) -> Result<(), ManifestError> {
+        self.validate_inner(false)
+    }
+
+    /// 校验由 Fabric 清单（`fabric.mod.json`）转换来的清单：版本号允许是纯字符串版本（Fabric 规则）。
+    pub(crate) fn validate_fabric(&self) -> Result<(), ManifestError> {
+        self.validate_inner(true)
+    }
+
+    fn validate_inner(&self, allow_plain_version: bool) -> Result<(), ManifestError> {
         if self.schema_version != SCHEMA_VERSION {
             return Err(ManifestError::UnsupportedSchema(
                 PathBuf::new(),
@@ -133,8 +143,19 @@ impl Manifest {
             ));
         }
         validate_mod_id(&self.id).map_err(ManifestError::InvalidId)?;
-        Version::parse_fabric(&self.version)
-            .map_err(|VersionError(e)| ManifestError::InvalidVersion(e))?;
+        let version_ok = if allow_plain_version {
+            Version::parse_fabric(&self.version).is_ok()
+        } else {
+            Version::parse(&self.version).is_ok()
+        };
+        if !version_ok {
+            return Err(ManifestError::InvalidVersion(
+                Version::parse(&self.version)
+                    .err()
+                    .map(|e| e.0)
+                    .unwrap_or_default(),
+            ));
+        }
         if let Some(env) = &self.environment {
             if !matches!(env.as_str(), "*" | "client" | "server") {
                 return Err(ManifestError::InvalidEnv(env.clone()));
