@@ -382,6 +382,22 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
                 None => println!("      accessWidener: {aw} (unparsed / missing)"),
             }
         }
+        if m.payload.total_data() + m.payload.total_assets() > 0 {
+            let cats = |map: &std::collections::BTreeMap<String, usize>| {
+                map.iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            println!(
+                "      payload: data[{}] assets[{}] jsonChecked={} languages={:?} tags={}",
+                cats(&m.payload.data_categories),
+                cats(&m.payload.asset_categories),
+                m.payload.json_checked,
+                m.payload.languages,
+                m.payload.tags.len()
+            );
+        }
         for mc in &m.mixin_config_infos {
             println!(
                 "      mixin config {}: {} mixin class(es) (common={} client={} server={}), injectors={}{}",
@@ -414,6 +430,14 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
             println!("load order ({} mod(s)):", plan.order.len());
             for (i, id) in plan.order.iter().enumerate() {
                 println!("  {}. {id}", i + 1);
+            }
+            match horizon_loader::fabric::TagIndex::merge(&env, side) {
+                Ok(index) => {
+                    for line in index.summary_lines() {
+                        println!("{line}");
+                    }
+                }
+                Err(_) => {}
             }
             if args.iter().any(|a| a == "--run") {
                 // --run：用内存宿主 RecordingHost 跑一遍加载器生命周期（事件总线 + 注册计划）

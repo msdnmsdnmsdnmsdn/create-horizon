@@ -11,6 +11,7 @@ use super::checks::{
     missing_entrypoint_classes, parse_access_widener, parse_mixin_config, AccessWidenerInfo,
     MixinConfigInfo,
 };
+use super::datapack::{scan_payload, PayloadSummary};
 use super::metadata::{FabricBuiltins, FabricMetaError, FabricModJson, FABRIC_MOD_JSON};
 use crate::graph::{resolve, GraphError, LoadPlan};
 use crate::jar::{ZipArchive, ZipError};
@@ -76,6 +77,8 @@ pub struct FabricMod {
     pub access_widener_info: Option<AccessWidenerInfo>,
     /// 声明了但模组里找不到 `.class` 的入口点类（Fabric 启动时会报 Entrypoint not found）。
     pub missing_entrypoints: Vec<String>,
+    /// `data/` / `assets/` 扫描结果（分类计数、语言键、标签、JSON 校验）。
+    pub payload: PayloadSummary,
     /// 模组内嵌套 jar 的条目路径。
     pub nested_jars: Vec<String>,
 }
@@ -402,6 +405,10 @@ impl FabricEnvironment {
         for w in &checks.warnings {
             self.warnings.push(format!("{}: {w}", manifest.id));
         }
+        let (payload, payload_warnings) = scan_payload(&all, |rel| fs::read_to_string(dir.join(rel)).ok());
+        for w in &payload_warnings {
+            self.warnings.push(format!("{}: {w}", manifest.id));
+        }
         let mixin_configs = metadata.mixin_configs();
         let access_widener = metadata.access_widener.clone();
         self.mods.push(FabricMod {
@@ -418,6 +425,7 @@ impl FabricEnvironment {
             mixin_config_infos: checks.mixin_config_infos,
             access_widener_info: checks.access_widener_info,
             missing_entrypoints: checks.missing_entrypoints,
+            payload,
             nested_jars: nested,
         });
     }
@@ -562,6 +570,12 @@ impl FabricEnvironment {
         for w in &checks.warnings {
             self.warnings.push(format!("{}: {w}", manifest.id));
         }
+        let all_names: Vec<String> = archive.names().map(str::to_string).collect();
+        let (payload, payload_warnings) =
+            scan_payload(&all_names, |rel| archive.read_str(rel).ok().flatten());
+        for w in &payload_warnings {
+            self.warnings.push(format!("{}: {w}", manifest.id));
+        }
         let mixin_configs = metadata.mixin_configs();
         let access_widener = metadata.access_widener.clone();
         self.mods.push(FabricMod {
@@ -578,6 +592,7 @@ impl FabricEnvironment {
             mixin_config_infos: checks.mixin_config_infos,
             access_widener_info: checks.access_widener_info,
             missing_entrypoints: checks.missing_entrypoints,
+            payload,
             nested_jars: nested,
         });
     }

@@ -79,6 +79,7 @@ horizon-loader gui [<path>]
 - 选中的版本文件夹被复制到 `versions/<new-id>/`（jar 重命名为 `<new-id>.jar`，其余文件原样复制，原版本不动）；
 - 注入 `<new-id>.json`：`id` / `inheritsFrom` / `mainClass`（`org.horizon.loader.launch.Main`）/ `libraries`（`org.horizon:horizon-loader:<ver>`）/ `arguments.jvm`（`-Dhorizon.loader.version=...`、`-DFabricMcEmu=net.minecraft.client.main.Main`）/ `horizonLoader` 元信息；
 - 可选把 loader jar 放进 `libraries/org/horizon/horizon-loader/<ver>/`，并往 `launcher_profiles.json` 新增启动配置。
+- 窗口顶部第二个标签页「Fabric 模组检查」：选模组目录/单个 jar → 列出每个模组的 `data-only (native)` / `requires-jvm` 判定、配方/标签/mixin/语言统计、缺入口点类与坏 JSON 等警告、加载顺序、跨模组标签合并结果；勾选「同时用内存宿主跑一遍加载器生命周期」后还会显示 `fabric::run_fabric` 的结果（初始化了哪些数据模组、跳过了哪些 JVM 模组、宿主暂存了几条配方），全程不写盘。
 
 ## 用法
 ```bash

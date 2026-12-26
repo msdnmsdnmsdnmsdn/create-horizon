@@ -39,6 +39,11 @@ horizon-loader gui [<path>]
 4. **仅预览（不写入）/ 开始安装**：结果区显示所选版本、新版本 id、创建目录、重命名的 jar、注入字段、加载器 jar、
    启动配置、复制的文件列表与警告；安装成功后自动刷新版本列表并保留当前选中。
 
+窗口顶部还有第二个标签页 **「Fabric 模组检查」**：输入/浏览选择 Fabric 模组目录或单个 jar，点「开始检查」后列出发现结果
+（`data-only (native)` / `requires-jvm`、配方/标签/mixin/语言统计、缺入口点类与坏 JSON 警告、加载顺序、标签合并）；
+勾选「同时用内存宿主跑一遍加载器生命周期（不写盘、不改文件）」时还会用 `RecordingHost` + `EventBus` 跑一遍
+`fabric::run_fabric` 并显示汇总（数据模组初始化数、被跳过的 JVM 模组、宿主暂存配方数）。
+
 中文字体会自动从系统字体里找一份（Linux 的 DroidSansFallback / Noto Sans CJK、Windows 的微软雅黑 / 黑体、
 macOS 的苹方等），找不到时界面仍可用但中文可能显示为方框。
 

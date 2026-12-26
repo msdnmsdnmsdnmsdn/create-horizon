@@ -646,3 +646,79 @@ fn run_fabric_initializes_data_mods_and_skips_jvm_mods() {
     assert!(stdout.contains("skipped (requires JVM): 1"), "{stdout}");
     assert!(stdout.contains("recipes registered: 2"), "{stdout}");
 }
+
+#[test]
+fn payload_scan_classifies_lang_tags_and_merges_tags_across_mods() {
+    use horizon_loader::fabric::TagIndex;
+
+    let root = tmpdir("payload");
+    write_mod_dir(
+        &root,
+        "mod_a",
+        r#"{"schemaVersion":1,"id":"mod_a","version":"1.0.0","environment":"*"}"#,
+        &[
+            ("data/minecraft/tags/block/mineable/pickaxe.json", r#"{"replace":false,"values":["mod_a:oak"]}"#),
+            ("data/minecraft/tags/item/gems.json", r#"{"values":["mod_a:ruby",{"id":"mod_a:jade","required":false}]}"#),
+            ("data/mod_a/loot_table/chests/a.json", r#"{"type":"minecraft:chest"}"#),
+            ("data/mod_a/advancement/start.json", r#"{"display":{}}"#),
+            ("assets/mod_a/lang/en_us.json", r#"{"block.mod_a.oak":"Oak","item.mod_a.ruby":"Ruby"}"#),
+            ("assets/mod_a/lang/zh_cn.json", r#"{"block.mod_a.oak":"橡木"}"#),
+            ("assets/mod_a/models/item/ruby.json", r#"{"parent":"minecraft:item/generated"}"#),
+        ],
+    );
+    write_mod_dir(
+        &root,
+        "mod_b",
+        r#"{"schemaVersion":1,"id":"mod_b","version":"1.0.0","environment":"*","depends":{"mod_a":"*"}}"#,
+        &[
+            // replace=true 清掉前面模组对该标签的条目
+            ("data/minecraft/tags/block/mineable/pickaxe.json", r#"{"replace":true,"values":["mod_b:stone"]}"#),
+            // 默认追加：合并 mod_a 的 ruby/jade
+            ("data/minecraft/tags/item/gems.json", r#"{"values":["mod_b:diamond"]}"#),
+            // 坏 JSON：记 warning 但不影响发现
+            ("data/mod_b/loot_table/chests/broken.json", "{ not json"),
+        ],
+    );
+
+    let env = FabricEnvironment::discover(root.as_path(), &FabricBuiltins::default()).unwrap();
+    assert!(env.errors.is_empty(), "{:?}", env.errors);
+    let a = env.mods.iter().find(|m| m.manifest.id == "mod_a").unwrap();
+    let b = env.mods.iter().find(|m| m.manifest.id == "mod_b").unwrap();
+
+    assert_eq!(a.payload.data_categories.get("tags"), Some(&2));
+    assert_eq!(a.payload.data_categories.get("loot_table"), Some(&1));
+    assert_eq!(a.payload.data_categories.get("advancement"), Some(&1));
+    assert_eq!(a.payload.asset_categories.get("lang"), Some(&2));
+    assert_eq!(a.payload.asset_categories.get("model"), Some(&1));
+    assert_eq!(a.payload.languages.get("en_us"), Some(&2));
+    assert_eq!(a.payload.languages.get("zh_cn"), Some(&1));
+    assert_eq!(a.payload.tags.len(), 2);
+
+    assert_eq!(b.payload.tags.len(), 2);
+    assert_eq!(b.payload.invalid_json.len(), 1);
+    assert!(env
+        .warnings
+        .iter()
+        .any(|w| w.contains("mod_b") && w.contains("loot_table/chests/broken.json") && w.contains("invalid JSON")));
+
+    // 标签按加载顺序合并：mod_a 先、mod_b 后
+    let idx = TagIndex::merge(&env, Side::Client).unwrap();
+    let pick = idx.tags.get("minecraft:mineable/pickaxe").unwrap();
+    assert_eq!(pick.entries, vec!["mod_b:stone".to_string()]);
+    assert_eq!(pick.replaced_by, vec!["mod_b".to_string()]);
+    assert_eq!(pick.contributors, vec!["mod_a".to_string(), "mod_b".to_string()]);
+    let gems = idx.tags.get("minecraft:gems").unwrap();
+    assert_eq!(gems.entries, vec!["mod_a:ruby".to_string(), "mod_a:jade".to_string(), "mod_b:diamond".to_string()]);
+    assert!(gems.replaced_by.is_empty());
+
+    // CLI 输出包含 payload 与标签索引摘要
+    let out = Command::new(bin())
+        .args(["fabric", root.to_str().unwrap(), "--side", "client"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("payload: data["), "{stdout}");
+    assert!(stdout.contains("tags: 2 tag(s)"), "{stdout}");
+    assert!(stdout.contains("#minecraft:mineable/pickaxe"), "{stdout}");
+}

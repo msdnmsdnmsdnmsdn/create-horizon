@@ -32,7 +32,7 @@ pub use config::ConfigStore;
 pub use events::EventBus;
 pub use fabric::{
     run_fabric, AccessWidenerInfo, FabricBuiltins, FabricEnvironment, FabricMod, FabricModJson,
-    FabricRunReport, MixinConfigInfo, NativeSupport,
+    FabricRunReport, MixinConfigInfo, NativeSupport, PayloadSummary, TagDef, TagIndex,
 };
 pub use graph::{resolve, GraphError, LoadPlan};
 pub use loader::{

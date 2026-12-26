@@ -6,7 +6,11 @@
 //! 与绘制无关的状态逻辑（`LauncherState`、`DirBrowser`、`report_lines`）都是普通 Rust 函数，
 //! 可在无显示环境（CI）下用单元测试覆盖；只有 `run()` 需要窗口系统。
 
+use crate::bridge::RecordingHost;
+use crate::events::EventBus;
+use crate::fabric::{self, FabricBuiltins, FabricEnvironment, TagIndex};
 use crate::install::{self, InstallReport, InstallRequest};
+use crate::manifest::Side;
 use eframe::egui;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -112,9 +116,81 @@ pub fn report_lines(r: &InstallReport) -> Vec<String> {
     lines
 }
 
+/// 顶部标签页。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    /// 选版本 → 复制 → 注入。
+    Install,
+    /// 检查 Fabric 模组目录 / jar（原生窗口里的模组检查页）。
+    ModCheck,
+}
+
+/// 文件夹浏览弹窗当前服务的目标输入框。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrowserKind {
+    InstallPath,
+    ModsPath,
+}
+
+/// Fabric 检查页的展示数据（纯数据，便于单元测试）。
+#[derive(Clone, Debug, Default)]
+pub struct FabricCheckView {
+    pub builtins_line: String,
+    pub mod_lines: Vec<String>,
+    pub warning_lines: Vec<String>,
+    pub error_lines: Vec<String>,
+    pub order_line: String,
+    pub tag_lines: Vec<String>,
+    pub run_lines: Vec<String>,
+    pub summary_line: String,
+}
+
+impl FabricCheckView {
+    /// 全部内容拉平成一组 `(类别, 文本)`，窗口按类别上色。
+    pub fn all_lines(&self) -> Vec<(FabricLineKind, String)> {
+        let mut out = Vec::new();
+        if !self.summary_line.is_empty() {
+            out.push((FabricLineKind::Head, self.summary_line.clone()));
+        }
+        if !self.builtins_line.is_empty() {
+            out.push((FabricLineKind::Dim, self.builtins_line.clone()));
+        }
+        for l in &self.mod_lines {
+            out.push((FabricLineKind::Normal, l.clone()));
+        }
+        for l in &self.warning_lines {
+            out.push((FabricLineKind::Warn, l.clone()));
+        }
+        for l in &self.error_lines {
+            out.push((FabricLineKind::Error, l.clone()));
+        }
+        if !self.order_line.is_empty() {
+            out.push((FabricLineKind::Normal, self.order_line.clone()));
+        }
+        for l in &self.tag_lines {
+            out.push((FabricLineKind::Dim, l.clone()));
+        }
+        for l in &self.run_lines {
+            out.push((FabricLineKind::Ok, l.clone()));
+        }
+        out
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FabricLineKind {
+    Head,
+    Normal,
+    Dim,
+    Warn,
+    Error,
+    Ok,
+}
+
 /// 窗口里的全部状态（与绘制解耦，便于测试）。
 #[derive(Clone, Debug)]
 pub struct LauncherState {
+    pub tab: Tab,
     pub path: String,
     pub loader_version: String,
     pub versions: Vec<install::VersionSummary>,
@@ -128,11 +204,16 @@ pub struct LauncherState {
     pub force: bool,
     pub result: Option<Result<InstallReport, String>>,
     pub browser: Option<DirBrowser>,
+    pub browser_kind: BrowserKind,
+    pub mods_path: String,
+    pub fabric_run_phases: bool,
+    pub fabric_report: Option<Result<FabricCheckView, String>>,
 }
 
 impl LauncherState {
     pub fn new(initial_path: Option<String>, loader_version: impl Into<String>) -> Self {
         let mut state = Self {
+            tab: Tab::Install,
             path: initial_path.unwrap_or_default(),
             loader_version: loader_version.into(),
             versions: Vec::new(),
@@ -146,6 +227,10 @@ impl LauncherState {
             force: false,
             result: None,
             browser: None,
+            browser_kind: BrowserKind::InstallPath,
+            mods_path: String::new(),
+            fabric_run_phases: true,
+            fabric_report: None,
         };
         if !state.path.trim().is_empty() {
             state.load_versions();
@@ -273,6 +358,11 @@ impl LauncherState {
 
     /// 打开目录浏览弹窗（路径不存在时退到当前目录）。
     pub fn open_browser(&mut self, start: Option<&str>) {
+        self.open_browser_for(BrowserKind::InstallPath, start);
+    }
+
+    /// 打开文件夹选择弹窗，并指定选完后填到哪个输入框。
+    pub fn open_browser_for(&mut self, kind: BrowserKind, start: Option<&str>) {
         let candidate = start
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -280,16 +370,132 @@ impl LauncherState {
             .filter(|p| p.is_dir())
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("."));
+        self.browser_kind = kind;
         self.browser = Some(list_subdirs(&candidate));
     }
 
     /// 浏览弹窗里点「选择当前文件夹」。
     pub fn browser_pick_current(&mut self) {
         if let Some(b) = self.browser.take() {
-            self.path = b.path.display().to_string();
-            self.new_id_touched = false;
-            self.load_versions();
+            match self.browser_kind {
+                BrowserKind::InstallPath => {
+                    self.path = b.path.display().to_string();
+                    self.new_id_touched = false;
+                    self.load_versions();
+                }
+                BrowserKind::ModsPath => {
+                    self.mods_path = b.path.display().to_string();
+                }
+            }
         }
+    }
+
+    /// 在 `mods_path` 上扫描 Fabric 模组；`fabric_run_phases` 为真时还会用内存宿主跑一遍
+    /// 加载器生命周期（不写盘、不改任何文件）。
+    pub fn check_fabric(&mut self) {
+        let root = self.mods_path.trim().to_string();
+        let run_phases = self.fabric_run_phases;
+        self.fabric_report = Some(Self::build_fabric_view(&root, run_phases));
+    }
+
+    fn build_fabric_view(root: &str, run_phases: bool) -> Result<FabricCheckView, String> {
+        if root.is_empty() {
+            return Err("请填写 Fabric 模组目录或 jar 路径".to_string());
+        }
+        let builtins = FabricBuiltins::default();
+        let env = FabricEnvironment::discover(Path::new(root), &builtins)
+            .map_err(|e| format!("发现失败: {e}"))?;
+        let mut view = FabricCheckView::default();
+        view.builtins_line = format!(
+            "内置模组: minecraft {} / fabricloader {} / java {} / fabric-api {}（{} 个模块，模块版本 {}）",
+            builtins.minecraft,
+            builtins.fabricloader,
+            builtins.java,
+            builtins.fabric_api.as_deref().unwrap_or("<未提供>"),
+            builtins.fabric_api_modules.len(),
+            builtins.fabric_api_module_version
+        );
+        let mut data_only = 0usize;
+        let mut jvm = 0usize;
+        for m in &env.mods {
+            let tag = if m.is_data_only() {
+                data_only += 1;
+                "data-only (native)"
+            } else {
+                jvm += 1;
+                "requires-jvm"
+            };
+            let mut extra = String::new();
+            if !m.missing_entrypoints.is_empty() {
+                extra.push_str(&format!("  缺入口点类={}", m.missing_entrypoints.len()));
+            }
+            if !m.payload.invalid_json.is_empty() {
+                extra.push_str(&format!("  坏JSON={}", m.payload.invalid_json.len()));
+            }
+            view.mod_lines.push(format!(
+                "- {} {} [{}]  配方={} 标签={} mixin={} 语言={:?}{}",
+                m.manifest.id,
+                m.metadata.version,
+                tag,
+                m.recipes.len(),
+                m.payload.tags.len(),
+                m.mixin_configs.len(),
+                m.payload.languages,
+                extra
+            ));
+        }
+        view.summary_line = format!(
+            "发现 {} 个 Fabric 模组（data-only={} requires-jvm={} 警告={} 错误={}）",
+            env.mods.len(),
+            data_only,
+            jvm,
+            env.warnings.len(),
+            env.errors.len()
+        );
+        for w in &env.warnings {
+            view.warning_lines.push(format!("警告: {w}"));
+        }
+        for e in &env.errors {
+            view.error_lines.push(format!("错误: {e}"));
+        }
+        match env.resolve_for_side(Side::Client) {
+            Ok(plan) => {
+                view.order_line = format!(
+                    "加载顺序（{}）: {}",
+                    plan.order.len(),
+                    if plan.order.is_empty() { "(空)".to_string() } else { plan.order.join(" -> ") }
+                );
+                if let Ok(index) = TagIndex::merge(&env, Side::Client) {
+                    view.tag_lines = index.summary_lines();
+                }
+                if run_phases {
+                    let mut host = RecordingHost::default();
+                    let bus = EventBus::new();
+                    match fabric::run_fabric(&env, Side::Client, &mut host, &bus) {
+                        Ok(report) => {
+                            for line in report.summary_lines() {
+                                view.run_lines.push(format!("运行: {line}"));
+                            }
+                            view.run_lines.push(format!(
+                                "宿主暂存（内存）: 配方={}",
+                                host.recipes.len()
+                            ));
+                        }
+                        Err(errs) => {
+                            for e in errs {
+                                view.run_lines.push(format!("运行错误: {e}"));
+                            }
+                        }
+                    }
+                }
+            }
+            Err(errs) => {
+                for e in &errs {
+                    view.error_lines.push(format!("依赖错误: {e}"));
+                }
+            }
+        }
+        Ok(view)
     }
 }
 
@@ -329,8 +535,20 @@ impl eframe::App for InstallerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
             ui.add_space(8.0);
-            ui.heading("Horizon Loader 安装器");
-            ui.label("选择版本文件夹 -> 复制一份新的 -> 注入加载器（不改动原版本）");
+            ui.horizontal(|ui| {
+                ui.heading("Horizon Loader");
+                ui.add_space(12.0);
+                ui.selectable_value(&mut self.state.tab, Tab::Install, "版本安装");
+                ui.selectable_value(&mut self.state.tab, Tab::ModCheck, "Fabric 模组检查");
+            });
+            match self.state.tab {
+                Tab::Install => {
+                    ui.label("选择版本文件夹 -> 复制一份新的 -> 注入加载器（不改动原版本）");
+                }
+                Tab::ModCheck => {
+                    ui.label("扫描 Fabric 模组（jar / 解包目录 / 嵌套 jar）：判定能否原生运行、依赖顺序、静态校验与内存宿主运行");
+                }
+            }
             ui.add_space(6.0);
         });
 
@@ -340,7 +558,12 @@ impl eframe::App for InstallerApp {
                 let mut do_load = false;
                 let mut open_browser = false;
                 let mut select_version: Option<String> = None;
+                let mut open_mods_browser = false;
+                let mut do_check_fabric = false;
+                let mut action: Option<bool> = None; // Some(true)=预览, Some(false)=安装
+                let mut refresh = false;
 
+                if s.tab == Tab::Install {
                 ui.group(|ui| {
                     ui.strong("1. 选择游戏目录 / 版本文件夹");
                     ui.horizontal(|ui| {
@@ -430,8 +653,6 @@ impl eframe::App for InstallerApp {
                     });
                 });
 
-                let mut action: Option<bool> = None; // Some(true)=预览, Some(false)=安装
-                let mut refresh = false;
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.button("开始安装").clicked() {
@@ -474,7 +695,74 @@ impl eframe::App for InstallerApp {
                     }
                 }
 
+                } else {
+                    // ---- Fabric 模组检查页 ----
+                    ui.group(|ui| {
+                        ui.strong("1. 选择 Fabric 模组目录 / 单个 jar");
+                        ui.horizontal(|ui| {
+                            ui.label("路径:");
+                            let resp = ui.add(
+                                egui::TextEdit::singleline(&mut s.mods_path)
+                                    .desired_width(460.0)
+                                    .hint_text("/home/me/.minecraft/mods 或 .../mymod.jar"),
+                            );
+                            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                do_check_fabric = true;
+                            }
+                            if ui.button("浏览…").clicked() {
+                                open_mods_browser = true;
+                            }
+                            if ui.button("开始检查").clicked() {
+                                do_check_fabric = true;
+                            }
+                        });
+                        ui.checkbox(
+                            &mut s.fabric_run_phases,
+                            "同时用内存宿主跑一遍加载器生命周期（不写盘、不改文件）",
+                        );
+                    });
+
+                    ui.add_space(8.0);
+                    if let Some(res) = &s.fabric_report {
+                        ui.separator();
+                        ui.strong("2. 检查结果");
+                        match res {
+                            Ok(view) => {
+                                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                                    for (kind, line) in view.all_lines() {
+                                        let color = match kind {
+                                            FabricLineKind::Head => egui::Color32::from_rgb(110, 200, 140),
+                                            FabricLineKind::Normal => egui::Color32::from_gray(225),
+                                            FabricLineKind::Dim => egui::Color32::from_gray(160),
+                                            FabricLineKind::Warn => egui::Color32::from_rgb(240, 200, 90),
+                                            FabricLineKind::Error => egui::Color32::from_rgb(255, 110, 110),
+                                            FabricLineKind::Ok => egui::Color32::from_rgb(120, 220, 160),
+                                        };
+                                        ui.colored_label(color, egui::RichText::new(line).monospace());
+                                    }
+                                });
+                            }
+                            Err(e) => {
+                                ui.colored_label(egui::Color32::from_rgb(255, 110, 110), "检查失败");
+                                ui.monospace(e);
+                            }
+                        }
+                    } else {
+                        ui.colored_label(
+                            egui::Color32::from_gray(160),
+                            "填写路径后点「开始检查」，或点「浏览…」选择目录。",
+                        );
+                    }
+                }
+
                 // 交互动作放到借用结束后再执行
+                if open_mods_browser {
+                    let path = s.mods_path.clone();
+                    s.open_browser_for(BrowserKind::ModsPath, Some(&path));
+                }
+                if do_check_fabric {
+                    s.check_fabric();
+                }
                 if open_browser {
                     let path = s.path.clone();
                     s.open_browser(Some(&path));
@@ -505,7 +793,9 @@ impl eframe::App for InstallerApp {
                 .default_width(620.0)
                 .show(ctx, |ui| {
                     ui.label(format!("当前: {}", browser.path.display()));
-                    if browser.kind_minecraft_root {
+                    if self.state.browser_kind == BrowserKind::ModsPath {
+                        ui.colored_label(egui::Color32::from_rgb(120, 220, 160), "选择模组目录（或包含 fabric.mod.json 的解包模组目录）");
+                    } else if browser.kind_minecraft_root {
                         ui.colored_label(egui::Color32::from_rgb(120, 220, 160), "检测到 Minecraft 目录（含 versions/）");
                     } else if browser.kind_versions_dir {
                         ui.colored_label(egui::Color32::from_rgb(120, 220, 160), "检测到 versions 目录");
@@ -697,4 +987,63 @@ mod tests {
         assert_eq!(st.versions.len(), 2);
         assert_eq!(st.selected.as_deref(), Some("1.21.1"));
     }
+    #[test]
+    fn fabric_check_tab_state_and_browser_target() {
+        let root = std::env::temp_dir().join(format!(
+            "horizon-loader-win-fabric-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("datamod/data/datamod/recipe")).unwrap();
+        fs::write(
+            root.join("datamod/fabric.mod.json"),
+            r#"{"schemaVersion":1,"id":"datamod","version":"1.0.0","environment":"*"}"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("datamod/data/datamod/recipe/r.json"),
+            r#"{"type":"minecraft:crafting_shapeless","ingredients":[],"result":{"id":"minecraft:stone"}}"#,
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("codemod")).unwrap();
+        fs::write(
+            root.join("codemod/fabric.mod.json"),
+            r#"{"schemaVersion":1,"id":"codemod","version":"2.0.0","entrypoints":{"main":["com.example.C"]}}"#,
+        )
+        .unwrap();
+
+        let mut st = LauncherState::new(None, "0.1.0");
+        assert_eq!(st.tab, Tab::Install);
+        st.check_fabric();
+        assert!(matches!(st.fabric_report, Some(Err(_))), "empty path should be an error");
+
+        st.mods_path = root.display().to_string();
+        st.fabric_run_phases = true;
+        st.check_fabric();
+        let view = st.fabric_report.as_ref().unwrap().as_ref().unwrap();
+        let text = view
+            .all_lines()
+            .into_iter()
+            .map(|(_, l)| l)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("datamod"), "{text}");
+        assert!(text.contains("data-only (native)"), "{text}");
+        assert!(text.contains("requires-jvm"), "{text}");
+        assert!(text.contains("加载顺序"), "{text}");
+        assert!(text.contains("运行: native/data-only initialized: 1"), "{text}");
+        assert!(text.contains("宿主暂存（内存）: 配方=1"), "{text}");
+
+        // 浏览弹窗选目录后填到 mods_path，不动安装页的 path
+        st.path = "/tmp/install-path".to_string();
+        st.open_browser_for(BrowserKind::ModsPath, Some(root.to_str().unwrap()));
+        assert_eq!(st.browser_kind, BrowserKind::ModsPath);
+        st.browser_pick_current();
+        assert_eq!(st.mods_path, root.display().to_string());
+        assert_eq!(st.path, "/tmp/install-path");
+        assert!(st.browser.is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
 }
