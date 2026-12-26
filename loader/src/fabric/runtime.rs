@@ -141,6 +141,11 @@ pub enum FabricDiscoverError {
         jar: PathBuf,
         entry: String,
     },
+    /// 嵌套 jar 路径不是相对于所在 jar 根目录的相对路径（官方规范要求相对路径）。
+    InvalidNestedJarPath {
+        jar: PathBuf,
+        entry: String,
+    },
 }
 
 impl std::fmt::Display for FabricDiscoverError {
@@ -154,6 +159,11 @@ impl std::fmt::Display for FabricDiscoverError {
             FabricDiscoverError::MissingNestedJar { jar, entry } => {
                 write!(f, "{}: nested jar not found: {entry}", jar.display())
             }
+            FabricDiscoverError::InvalidNestedJarPath { jar, entry } => write!(
+                f,
+                "{}: nested jar path must be relative to the jar root: {entry}",
+                jar.display()
+            ),
         }
     }
 }
@@ -318,6 +328,17 @@ fn version_order(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+/// 官方文档：嵌套 jar 必须声明为相对于所在 jar/目录根目录的路径（拒绝绝对路径、盘符与 `..`）。
+fn is_safe_relative_jar_path(p: &str) -> bool {
+    if p.is_empty() || p.starts_with('/') || p.starts_with('\\') {
+        return false;
+    }
+    if p.len() >= 2 && p.as_bytes()[1] == b':' {
+        return false;
+    }
+    !p.split(['/', '\\']).any(|c| c == "..")
+}
+
 impl FabricEnvironment {
     /// 扫描 `root`：
     /// - `root` 是 jar 文件 → 加载这一个 jar；
@@ -454,7 +475,17 @@ impl FabricEnvironment {
                 manifest.id
             ));
         }
-        let nested = Self::nested_jar_entries_dir(dir, &metadata);
+        let mut nested = Vec::new();
+        for entry in Self::nested_jar_entries_dir(dir, &metadata) {
+            if is_safe_relative_jar_path(&entry) {
+                nested.push(entry);
+            } else {
+                self.errors.push(FabricDiscoverError::InvalidNestedJarPath {
+                    jar: dir.to_path_buf(),
+                    entry,
+                });
+            }
+        }
         for entry in &nested {
             let nested_path = dir.join(entry);
             match fs::read(&nested_path) {
@@ -608,8 +639,19 @@ impl FabricEnvironment {
         }
 
         // 嵌套 jar：优先按 `jars` 字段；老模组没写 `jars` 时扫描 `META-INF/jars/*.jar`
-        let mut nested: Vec<String> = metadata.jars.clone();
-        if nested.is_empty() {
+        // 官方规范：`jars` 里的路径必须相对于所在 jar 的根目录
+        let mut nested: Vec<String> = Vec::new();
+        for entry in &metadata.jars {
+            if is_safe_relative_jar_path(entry) {
+                nested.push(entry.clone());
+            } else {
+                self.errors.push(FabricDiscoverError::InvalidNestedJarPath {
+                    jar: jar_display.to_path_buf(),
+                    entry: entry.clone(),
+                });
+            }
+        }
+        if metadata.jars.is_empty() {
             nested = archive
                 .names()
                 .filter(|n| {

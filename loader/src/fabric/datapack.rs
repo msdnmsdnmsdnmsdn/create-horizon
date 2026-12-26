@@ -33,6 +33,12 @@ pub struct PayloadSummary {
     pub invalid_json: Vec<String>,
     /// 实际做过 JSON 解析的文件数。
     pub json_checked: usize,
+    /// 带 `fabric:load_conditions` 的资源（官方默认支持的 5 类：recipe / advancement / loot_table /
+    /// predicate / item_modifier），元素为 `(分类, "ns:路径")`。
+    pub conditional_resources: Vec<(String, String)>,
+    /// 在不支持资源条件的分类里出现 `fabric:load_conditions`（Fabric API 默认只在这些 5 类里生效，
+    /// 其余位置的字段会被当作未知字段忽略）。
+    pub unsupported_conditions: Vec<String>,
 }
 
 impl PayloadSummary {
@@ -195,7 +201,32 @@ where
                 }
             } else {
                 match serde_json::from_str::<Value>(&text) {
-                    Ok(_) => {}
+                    Ok(v) => {
+                        // 资源条件（fabric:load_conditions）只允许出现在 5 类资源的 JSON 根对象
+                        let has_conditions = v
+                            .as_object()
+                            .is_some_and(|o| o.contains_key("fabric:load_conditions"));
+                        if has_conditions {
+                            if matches!(
+                                cat,
+                                "recipe"
+                                    | "advancement"
+                                    | "loot_table"
+                                    | "predicate"
+                                    | "item_modifier"
+                            ) {
+                                summary
+                                    .conditional_resources
+                                    .push((cat.to_string(), format!("{ns}:{after_ns}")));
+                            } else {
+                                let msg = format!(
+                                    "{path}: fabric:load_conditions is not supported in '{cat}' resources (only recipes, advancements, loot tables, predicates and item modifiers)"
+                                );
+                                summary.unsupported_conditions.push(msg.clone());
+                                warnings.push(msg);
+                            }
+                        }
+                    }
                     Err(e) => {
                         let msg = format!("{path}: invalid JSON: {e}");
                         summary.invalid_json.push(msg.clone());

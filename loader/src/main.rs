@@ -419,12 +419,13 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
                     .join(" ")
             };
             println!(
-                "      payload: data[{}] assets[{}] jsonChecked={} languages={:?} tags={}",
+                "      payload: data[{}] assets[{}] jsonChecked={} languages={:?} tags={} conditionalResources={}",
                 cats(&m.payload.data_categories),
                 cats(&m.payload.asset_categories),
                 m.payload.json_checked,
                 m.payload.languages,
-                m.payload.tags.len()
+                m.payload.tags.len(),
+                m.payload.conditional_resources.len()
             );
         }
         for mc in &m.mixin_config_infos {

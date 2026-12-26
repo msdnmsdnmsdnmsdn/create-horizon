@@ -58,7 +58,8 @@
 - **纯数据/资源模组**（无 entrypoints / mixins / accessWidener）→ `data-only (native)`，配方直接进 `RegistryPlan`，可以原生运行；
   **含 Java 入口点的模组** → `requires-jvm`：元数据、依赖、资源与配方都能原生加载，但 Java 字节码执行需要 JVM + `net.minecraft.*`/Fabric API 的 Java 兼容层（尚未实现）。
 - 静态校验：入口点类是否存在（`missing_entrypoints`）、mixin 配置 JSON 解析（类列表/injectors/required/声明的 mixin 类 .class 是否存在）、class tweaker 完整解析（`classTweaker v1|v2`、`transitive-*`、`inject-interface`、`extend-enum`、字段/方法描述符与指令组合校验）。
-- 资源条件（`fabric:load_conditions`）：9 类内置条件求值（true/false/not/and/or/all_mods_loaded/any_mods_loaded/tags_populated/features_enabled/registry_contains），不满足的配方不加载并计入 `skipped_conditions`，未知条件给 warning。
+- 资源条件（`fabric:load_conditions`）：9 类内置条件求值（true/false/not/and/or/all_mods_loaded/any_mods_loaded/tags_populated/features_enabled/registry_contains），不满足的配方不加载并计入 `skipped_conditions`，未知条件给 warning；扫描阶段把带条件的 5 类资源（recipe/advancement/loot_table/predicate/item_modifier）记入 `conditional_resources`，其它分类里出现条件给 warning。
+- 嵌套 jar 路径必须是相对包根的相对路径，绝对路径 / 盘符 / `..` 直接报错。
 - 接入加载器生命周期：`fabric::run_fabric(env, side, host, bus)`（CLI `fabric ... --run`）按拓扑序初始化纯数据模组（按资源条件筛选配方进 `RegistryPlan`、广播 `loader.pre_init/init/post_init`）、跳过并警告 `requires-jvm` 模组、最后把注册计划交给 `ModHostBridge`；报告里的 `skipped_conditions` 在汇总行与窗口里都会显示。
 - CLI：`horizon-loader fabric <mods-dir-or-jar> [--side client|server] [--minecraft <ver>] [--fabric-loader <ver>] [--java <ver>] [--fabric-api <ver|none>] [--fabric-api-modules none] [--fabric-api-module-version <ver>] [--run]`。
 

@@ -50,10 +50,11 @@ cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mod
 - **发现**（`fabric::runtime`）：
   - 单个 `.jar`、解包的模组目录（含 `fabric.mod.json`）、mods 目录（扫描子目录与 `*.jar`）；
   - ZIP 读取器 `jar.rs`（存储 + deflate，无需外部 `unzip`）；
-  - 嵌套 jar：`jars` 字段（缺失报错），老模组未写 `jars` 时扫描 `META-INF/jars/*.jar`，最大深度 3，无 `fabric.mod.json` 的嵌套库静默跳过；
+  - 嵌套 jar：`jars` 字段（缺失报错），老模组未写 `jars` 时扫描 `META-INF/jars/*.jar`，最大深度 3，无 `fabric.mod.json` 的嵌套库静默跳过；`jars` 里的路径必须相对于所在 jar/目录的根目录——绝对路径、盘符（`C:/...`）和 `..` 越界路径直接报 `InvalidNestedJarPath` 错误；
   - 同一 id 多个版本（例如 mods 目录旧版 + 别的模组嵌套 jar 里的新版）：按 Fabric「同一 id 只加载一个版本」规则挑一个——**先筛出满足其它模组 `depends` 约束且不被其它模组 `breaks` 的候选**（含 `provides` 别名），在满足的候选里挑版本最高的（能解析成版本号的按 SemVer，否则字典序；同版本优先独立 jar/目录）；没有任何候选满足约束时退回最高版本并给 warning，由依赖解析如实报 `VersionMismatch`；并给 warning 说明候选列表与选中的版本；
   - 单个坏模组只进 `errors`，不影响目录里其他模组。
 - **数据与资源**：`data/<ns>/recipe/**.json` 提取为 `RecipeDecl`；`assets/`、`data/` 其余文件列清单；校验声明的 mixin 配置、accessWidener 文件与 `icon` 是否真的在包内（缺失记 warning）；`data/<ns>/tags/<registry>/<name>.json` 解析并按加载顺序跨模组合并成 `TagIndex`（默认追加，`"replace": true` 清空覆盖）。
+- **资源条件可用的资源类型**：按官方文档，`fabric:load_conditions` 默认只对 recipe、advancement、loot_table、predicate、item_modifier 这 5 类资源的 JSON 根对象生效——扫描时把带条件的这 5 类记入 `PayloadSummary.conditional_resources`（CLI 打印 `conditionalResources=N`），出现在其它分类（如 `structure`）时记 warning 并写入 `unsupported_conditions`。
 - **资源条件**（`fabric::conditions`，按官方 [Resource Conditions](https://docs.fabricmc.net/develop/resource-conditions) 文档）：对 JSON 根里的 `fabric:load_conditions` 数组逐条求值，9 类内置条件 `fabric:true` / `fabric:false` / `fabric:not` / `fabric:and` / `fabric:or` / `fabric:all_mods_loaded` / `fabric:any_mods_loaded` / `fabric:tags_populated` / `fabric:features_enabled` / `fabric:registry_contains`（`registry_contains` 看当前已注册的方块/物品 id，`tags_populated` 看合并后的 `TagIndex`，`*_mods_loaded` 认 `provides` 别名与 Fabric API 虚拟模块）；**未知条件（例如模组自定义条件）不加载该资源并给 warning**（与 Fabric 行为一致）；不满足条件的配方由 `register_data_only` / `run_fabric` 跳过并计入 `skipped_conditions`。
 - **按侧**：`environment` 为 `client` / `server` 的模组在对应侧被过滤（`resolve_for_side`、`register_data_only`）。
 - **原生注册**：`FabricEnvironment::register_data_only(side, &mut RegistryPlan)` 只注册 `DataOnly` 模组的配方，`RequiresJvm` 模组写入 `skipped_jvm`。

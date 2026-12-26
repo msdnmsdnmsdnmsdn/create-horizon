@@ -1471,3 +1471,126 @@ fn mixin_class_existence_is_checked() {
         env.warnings
     );
 }
+
+#[test]
+fn conditional_resources_are_tracked_only_for_supported_data_types() {
+    let cond = r#"{"fabric:load_conditions":[{"condition":"fabric:true"}]}"#;
+    let root = tmpdir("cond-types");
+    write_mod_dir(
+        &root,
+        "condmod",
+        r#"{"schemaVersion":1,"id":"condmod","version":"1.0.0","environment":"*"}"#,
+        &[
+            (
+                "data/condmod/recipe/r.json",
+                r#"{"fabric:load_conditions":[{"condition":"fabric:true"}],"type":"minecraft:crafting_shapeless"}"#,
+            ),
+            ("data/condmod/advancement/start.json", cond),
+            ("data/condmod/loot_table/chest.json", cond),
+            ("data/condmod/predicate/p.json", cond),
+            ("data/condmod/item_modifier/m.json", cond),
+            // 不支持的分类：Fabric API 默认只对 5 类资源生效，这里给 warning
+            ("data/condmod/structure/s.json", cond),
+        ],
+    );
+    let env = FabricEnvironment::discover(root.as_path(), &FabricBuiltins::default()).unwrap();
+    assert!(env.errors.is_empty(), "{:?}", env.errors);
+    let m = env
+        .mods
+        .iter()
+        .find(|m| m.manifest.id == "condmod")
+        .unwrap();
+    assert_eq!(
+        m.payload.conditional_resources.len(),
+        5,
+        "{:?}",
+        m.payload.conditional_resources
+    );
+    let cats: Vec<&str> = m
+        .payload
+        .conditional_resources
+        .iter()
+        .map(|(c, _)| c.as_str())
+        .collect();
+    for expected in [
+        "recipe",
+        "advancement",
+        "loot_table",
+        "predicate",
+        "item_modifier",
+    ] {
+        assert!(cats.contains(&expected), "missing {expected}: {cats:?}");
+    }
+    assert!(
+        m.payload
+            .conditional_resources
+            .iter()
+            .any(|(_, p)| p == "condmod:advancement/start.json"),
+        "{:?}",
+        m.payload.conditional_resources
+    );
+    assert_eq!(
+        m.payload.unsupported_conditions.len(),
+        1,
+        "{:?}",
+        m.payload.unsupported_conditions
+    );
+    assert!(
+        env.warnings
+            .iter()
+            .any(|w| w.contains("fabric:load_conditions is not supported in 'structure'")),
+        "{:?}",
+        env.warnings
+    );
+
+    // CLI 输出里能看 conditionalResources 计数
+    let out = Command::new(bin())
+        .args(["fabric", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("conditionalResources=5"), "{stdout}");
+}
+
+#[test]
+fn nested_jar_paths_must_be_relative_to_jar_root() {
+    let root = tmpdir("nested-evil");
+    write_mod_dir(
+        &root,
+        "evilmod",
+        r#"{"schemaVersion":1,"id":"evilmod","version":"1.0.0","environment":"*","jars":["../outside.jar","/abs/x.jar","C:/x.jar","nested/ok.jar"]}"#,
+        &[("nested/ok.jar", "not a zip")],
+    );
+    let env = FabricEnvironment::discover(root.as_path(), &FabricBuiltins::default()).unwrap();
+    // 模组本身仍加载，但三个非法嵌套路径各报一条错误；合法的 nested/ok.jar 走正常加载流程
+    assert!(env.mods.iter().any(|m| m.manifest.id == "evilmod"));
+    let invalid: Vec<&str> = env
+        .errors
+        .iter()
+        .filter(|e| {
+            e.to_string()
+                .contains("nested jar path must be relative to the jar root")
+        })
+        .map(|e| Box::leak(e.to_string().into_boxed_str()) as &str)
+        .collect();
+    assert_eq!(invalid.len(), 3, "{:?}", invalid);
+    assert!(
+        invalid.iter().any(|m| m.contains("../outside.jar")),
+        "{invalid:?}"
+    );
+    assert!(
+        invalid.iter().any(|m| m.contains("/abs/x.jar")),
+        "{invalid:?}"
+    );
+    assert!(
+        invalid.iter().any(|m| m.contains("C:/x.jar")),
+        "{invalid:?}"
+    );
+    let m = env
+        .mods
+        .iter()
+        .find(|m| m.manifest.id == "evilmod")
+        .unwrap();
+    assert_eq!(m.nested_jars, vec!["nested/ok.jar".to_string()]);
+}
