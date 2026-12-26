@@ -133,7 +133,7 @@ impl Manifest {
             ));
         }
         validate_mod_id(&self.id).map_err(ManifestError::InvalidId)?;
-        Version::parse(&self.version)
+        Version::parse_fabric(&self.version)
             .map_err(|VersionError(e)| ManifestError::InvalidVersion(e))?;
         if let Some(env) = &self.environment {
             if !matches!(env.as_str(), "*" | "client" | "server") {
@@ -154,7 +154,7 @@ impl Manifest {
 
     /// 解析后的版本号。
     pub fn semver(&self) -> Version {
-        Version::parse(&self.version).expect("validated in validate()")
+        Version::parse_fabric(&self.version).expect("validated in validate()")
     }
 }
 

@@ -100,7 +100,7 @@ impl std::fmt::Display for FabricMetaError {
         match self {
             FabricMetaError::Json(e) => write!(f, "invalid fabric.mod.json: {e}"),
             FabricMetaError::UnsupportedSchema(v) => {
-                write!(f, "unsupported fabric schemaVersion {v} (expected 1 or 2)")
+                write!(f, "unsupported fabric schemaVersion {v} (expected 1)")
             }
             FabricMetaError::InvalidId(id) => write!(f, "invalid mod id: {id}"),
             FabricMetaError::InvalidVersion(v) => write!(f, "invalid version: {v}"),
@@ -423,6 +423,9 @@ fn default_schema_version() -> u32 {
 
 /// Fabric 版本号比较宽松（`v1.2.3`、`1.2.3.4`、`1.20.1-1.2.3`、带 `+build` 等）。
 /// 尽量映射成加载器可解析的 semver；实在解析不了的降级为 `0.0.0+<原始串>`（可加载、可显示，但精确比较不保证）。
+/// Fabric 版本号规则（官方文档）：先去掉可选的 `v` 前缀；能按扩展 SemVer 解析（任意数量数字段，
+/// 如 `1.2.3.4`、带 `-pre` / `+build`）就保留原文；否则按**纯字符串版本**原样保留（绝不改写，
+/// 以便按字典序比较与 `=` 匹配）。
 pub fn coerce_version(raw: &str) -> String {
     let trimmed = raw.trim();
     if Version::parse(trimmed).is_ok() {
@@ -433,29 +436,7 @@ pub fn coerce_version(raw: &str) -> String {
             return stripped.to_string();
         }
     }
-    // `1.2.3.4` → `1.2.3`（多余段塞进 build）
-    let core = trimmed.split(['-', '+']).next().unwrap_or(trimmed);
-    let parts: Vec<&str> = core.split('.').collect();
-    if parts.len() > 3 && parts.iter().all(|p| p.parse::<u64>().is_ok()) {
-        let head = format!("{}.{}.{}", parts[0], parts[1], parts[2]);
-        // 剩余段（含预发布）拼成 build 元数据，避免丢失信息
-        let tail: Vec<&str> = parts[3..].to_vec();
-        let s = format!("{head}+{}", tail.join("."));
-        if Version::parse(&s).is_ok() {
-            return s;
-        }
-    }
-    let sanitized: String = trimmed
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-') {
-                c
-            } else {
-                '.'
-            }
-        })
-        .collect();
-    format!("0.0.0+{sanitized}")
+    trimmed.to_string()
 }
 
 impl FabricModJson {
@@ -576,7 +557,8 @@ impl FabricModJson {
                     error: e.0,
                 })?;
             if let Some(found) = builtins.version_of(dep) {
-                let fv = Version::parse(found).map_err(|e| FabricMetaError::InvalidVersion(e.0))?;
+                let fv = Version::parse_fabric(found)
+                    .map_err(|e| FabricMetaError::InvalidVersion(e.0))?;
                 if !pred.matches(&fv) {
                     return Err(FabricMetaError::BuiltinMismatch {
                         dep: dep.clone(),
@@ -616,7 +598,8 @@ impl FabricModJson {
                     error: e.0,
                 })?;
             if let Some(found) = builtins.version_of(dep) {
-                let fv = Version::parse(found).map_err(|e| FabricMetaError::InvalidVersion(e.0))?;
+                let fv = Version::parse_fabric(found)
+                    .map_err(|e| FabricMetaError::InvalidVersion(e.0))?;
                 if pred.matches(&fv) {
                     return Err(FabricMetaError::BuiltinBroken {
                         dep: dep.clone(),
@@ -758,7 +741,7 @@ mod tests {
         // 普通依赖的谓词被展开成 VersionReq 语法
         assert_eq!(
             manifest.depends.get("otherlib").unwrap(),
-            ">=1.2.0, <1.3.0 || >=2.0.0, <2.1.0"
+            ">=1.2.0-, <1.3.0- || >=2.0.0, <2.1.0"
         );
         assert_eq!(manifest.recommends.get("modmenu").unwrap(), "*");
         assert_eq!(manifest.breaks.get("badmod").unwrap(), "<=1.0.0");
@@ -797,8 +780,51 @@ mod tests {
     fn coerce_lenient_versions() {
         assert_eq!(coerce_version("v1.2.3"), "1.2.3");
         assert_eq!(coerce_version("1.2.3"), "1.2.3");
+        // 扩展 SemVer：任意数量组件原样保留
+        assert_eq!(coerce_version("1.2.3.4"), "1.2.3.4");
         assert!(Version::parse(&coerce_version("1.2.3.4")).is_ok());
-        assert!(Version::parse(&coerce_version("mc1.21-build42")).is_ok());
+        // 非 SemVer：纯字符串版本原样保留，不塞进 build 元数据
+        assert_eq!(coerce_version("mc1.21-build42"), "mc1.21-build42");
+        assert!(Version::parse_fabric("mc1.21-build42").unwrap().is_plain());
+    }
+
+    #[test]
+    fn plain_and_four_component_versions_in_dependencies() {
+        let builtins = FabricBuiltins::default();
+        let json = r#"{
+            "schemaVersion": 1,
+            "id": "plainmod",
+            "version": "alpha4",
+            "depends": {"otherlib": ">=1.2.3.4 <1.2.3.10"}
+        }"#;
+        let meta = FabricModJson::parse(json).unwrap();
+        let manifest = meta.to_manifest(&builtins).unwrap();
+        // 纯字符串版本原样保留，四段版本不降级
+        assert_eq!(manifest.version, "alpha4");
+        assert!(manifest.semver().is_plain());
+        assert_eq!(
+            manifest.depends.get("otherlib").unwrap(),
+            ">=1.2.3.4, <1.2.3.10"
+        );
+        let _ =
+            crate::version::VersionReq::parse(manifest.depends.get("otherlib").unwrap()).unwrap();
+
+        // 纯字符串版本的依赖谓词：~alpha 等价 =alpha；<alpha 不合法
+        let plain_dep =
+            r#"{"schemaVersion":1,"id":"pmod","version":"1.0.0","depends":{"lib":"~alpha"}}"#;
+        let m = FabricModJson::parse(plain_dep)
+            .unwrap()
+            .to_manifest(&builtins)
+            .unwrap();
+        assert_eq!(m.depends.get("lib").unwrap(), "=alpha");
+        let bad = r#"{"schemaVersion":1,"id":"pmod","version":"1.0.0","depends":{"lib":"<alpha"}}"#;
+        assert!(matches!(
+            FabricModJson::parse(bad)
+                .unwrap()
+                .to_manifest(&builtins)
+                .unwrap_err(),
+            FabricMetaError::InvalidPredicate { .. }
+        ));
     }
 
     #[test]

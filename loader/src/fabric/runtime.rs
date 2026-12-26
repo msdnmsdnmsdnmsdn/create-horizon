@@ -299,8 +299,8 @@ fn version_order(a: &str, b: &str) -> std::cmp::Ordering {
     let norm = |v: &str| v.trim().trim_start_matches(['v', 'V']).to_string();
     let (na, nb) = (norm(a), norm(b));
     match (
-        crate::version::Version::parse(&na),
-        crate::version::Version::parse(&nb),
+        crate::version::Version::parse_fabric(&na),
+        crate::version::Version::parse_fabric(&nb),
     ) {
         (Ok(va), Ok(vb)) => va.cmp(&vb),
         _ => na.cmp(&nb),

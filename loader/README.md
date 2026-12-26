@@ -52,7 +52,7 @@
 细节见 [`docs/FABRIC-COMPAT.md`](../docs/FABRIC-COMPAT.md)。要点：
 
 - 直接读取 `fabric.mod.json`（按官方规范：`schemaVersion` 只接受 `1` 且要求是第一个字段；`jars` 支持 `[{"file":...}]` 对象写法与字符串写法；`breaks` 装了报错、`conflicts` 只 warning；`contributors` / `languageAdapters` / `icon` 校验；同 id 多版本按 SemVer/字典序挑一个）、`*.jar`、解包目录与嵌套 jar（Jar-in-Jar）；ZIP 读取内置（存储 + deflate），不需要 `unzip`。
-- Fabric 版本谓词（`~ ^ >= <= > < =`、通配符 `1.19.x`、`||`、数组 OR）展开为 `VersionReq` 走统一依赖图。
+- Fabric 版本与谓词：扩展 SemVer（任意数量组件 `1.2.3.4`，右补 0 比较）+ 纯字符串版本（`alpha` 原样保留、字典序比较，谓词里按 `=`/`*` 匹配）；`~ ^ >= <= > < =`、通配符 `1.19.x`、`||`、数组 OR，以及文档里的预发布边界（`~26.1-rc.2` == `>=26.1-rc.2 <26.2-`、`^26.2` == `>=26.2 <27-`、`>26.2- <26.2`）；展开为 `VersionReq` 走统一依赖图。
 - 内置虚拟模组：`minecraft` / `fabricloader` / `java` / `fabric-api`，并默认提供 `fabric-api` 的 52 个模块 id（`fabric-item-api-v1`、`fabric-lifecycle-events-v1` 等；模块版本 `99.99.99` 可用 `--fabric-api-module-version` 覆盖、`--fabric-api-modules none` 关闭）。
 - **纯数据/资源模组**（无 entrypoints / mixins / accessWidener）→ `data-only (native)`，配方直接进 `RegistryPlan`，可以原生运行；
   **含 Java 入口点的模组** → `requires-jvm`：元数据、依赖、资源与配方都能原生加载，但 Java 字节码执行需要 JVM + `net.minecraft.*`/Fabric API 的 Java 兼容层（尚未实现）。

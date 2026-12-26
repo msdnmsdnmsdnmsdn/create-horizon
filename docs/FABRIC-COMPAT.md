@@ -35,7 +35,12 @@ cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mod
 ## 已实现的 Fabric 语义
 
 - **清单**（按 [FabricMC 官方文档](https://docs.fabricmc.net/develop/loader/fabric-mod-json)对齐）：`fabric.mod.json` 的 `schemaVersion`（**只接受 `1`**，`0`/`2` 直接报错；不是第一个字段时给 warning）、`id`（**必须以小写字母开头**，长度 2–64，允许 `a-z0-9-_`）、`version`（宽松版本号归一化，如 `v1.2.3` / `1.2.3.4` / 带 `+build`）、`name`、`description`、`environment`、`entrypoints`（字符串 / 数组 / `{adapter, value}`）、`depends` / `recommends` / `suggests`、`breaks`（装了**报错**，阻止解析）/ `conflicts`（装了**只给 warning**，不阻止加载）、`provides`、`jars`（官方对象写法 `[{"file": "..."}]` 和早期字符串写法都接受）、`mixins`（字符串 / 数组 / `{config, environment}`，`mixin_configs_for_side(side)` 只取对应侧生效的配置）、`accessWidener`（可指向 `*.classtweaker`）、`authors` / `contributors`（字符串或 `{name}`）、`languageAdapters`、`license`、`contact`、`icon`（字符串或 `{尺寸: 路径}`，声明了但包内不存在给 warning）、`custom`。
-- **版本谓词**（`fabric::predicate`）：`*`、精确、`> >= < <= =`、`~`、`^`、通配符 `1.19.x` / `1.x` / `x`、空格或逗号 AND、`||` OR、字符串数组 OR、操作符与版本间可留空格（`>= 0.14.9`）；支持文档里的预发布区间写法（`>26.2- <26.2`、`~26.1-rc.2`、`^26.2`，尾随 `-` 表示「该版本的所有预发布」）；展开成加载器 `VersionReq` 后走统一依赖图。
+- **版本号与版本谓词**（`version` + `fabric::predicate`，按官方 Semantic Versioning 章节对齐）：
+  - **扩展 SemVer**：支持任意数量数字段（`1.2.3.4`、`1.2.3.4.5`），比较时右侧补 0（`26.1` == `26.1.0`、`1.2` == `1.2.0.0`），build 元数据（`+build`）不参与比较。
+  - **纯字符串版本**：不符合扩展 SemVer 的版本号（如 `alpha`、`mc1.21-build42`）不再被改写成 `0.0.0+...`，而是原样保留为纯字符串版本，按字典序（Java `String#compareTo` 语义）比较；它的依赖谓词里 `<` / `>` 不合法，`<=` / `>=` / `~` / `^` 按 `=` 处理，`*` 匹配任意值（如 `~alpha` 等价 `=alpha`）；`.x` 带预发布后缀（`26.1.x-rc.1`）按规范当作纯字符串版本。
+  - **谓词语法**：`*`、精确、`> >= < <= =`、`~`、`^`、通配符 `1.19.x` / `1.x` / `x`（`x`/`X`/`*` 可互换）、空格或逗号 AND、`||` OR、字符串数组 OR、操作符与版本间可留空格（`>= 0.14.9`）。
+  - **预发布边界**（文档表逐项对齐）：`~26.1-rc.2` == `>=26.1-rc.2 <26.2-`、`^26.2` == `>=26.2 <27-`、`26.1.x` == `~26.1-`（匹配 `26.1-rc-3` 等快照，不匹配 `26.2` 含其预发布）、`1.x` == `^1-`、`>26.2- <26.2` 匹配 `26.2` 的所有预发布但不含 `26.2` 正式版；通配符/`~`/`^` 的上界统一带 `-` 后缀（下界也带 `-`，所以通配符会包含该版本自己的预发布）。
+  - 展开成加载器 `VersionReq` 后走统一依赖图（`VersionReq` 也支持四段版本和 `=纯字符串`）。
 - **内置模组**：`minecraft`、`fabricloader`、`java`、`fabric-api` 由 `FabricBuiltins` 提供版本并在转换清单时校验消解；`fabric-api` 可以设为 `none`，此时依赖它的模组会报缺失。
 - **Fabric API 模块虚拟模组**：真实 Fabric 模组常直接依赖 `fabric-item-api-v1` / `fabric-lifecycle-events-v1` 等模块 id。兼容层默认声明 `DEFAULT_FABRIC_API_MODULES` 里的 50 余个模块 id 为已提供，模块版本默认为 `99.99.99`（`fabric_api_module_version`，覆盖真实模组常见的 `>=x` 依赖；可命令行覆盖或用 `--fabric-api-modules none` 关掉）。
 - **静态校验**（`fabric::checks`，不需要 JVM）：

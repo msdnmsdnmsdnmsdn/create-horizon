@@ -48,14 +48,10 @@ pub struct VersionPredicate {
     pub alternatives: Vec<Vec<VersionTerm>>,
 }
 
-fn mk(major: u64, minor: u64, patch: u64) -> Version {
-    Version {
-        major,
-        minor,
-        patch,
-        pre: None,
-        build: None,
-    }
+/// 上界用的「预发布下限」：`x.y.z-`（小于该版本的任何预发布版本，也小于正式版）。
+/// Fabric 的 `~` / `^` / 通配符上界都是这种形式，例如 `~26.1-rc.2` == `>=26.1-rc.2 <26.2-`。
+fn mk_floor(major: u64, minor: u64, patch: u64) -> Version {
+    Version::prerelease_floor(major, minor, patch)
 }
 
 /// 拆出核心版本（去掉 `-pre` / `+build`）与预发布/构建后缀。
@@ -75,7 +71,8 @@ fn is_wildcard(s: &str) -> bool {
     matches!(s, "x" | "X" | "*")
 }
 
-/// 展开通配符版本（`1.21.x` → `>=1.21.0 <1.22.0`）。返回 `None` 表示不含通配符。
+/// 展开通配符版本（`1.21.x` → `>=1.21.0- <1.22.0-`，即文档里的 `~1.21-` / `^1-` 语义）。
+/// 返回 `None` 表示不含通配符（或带预发布/构建后缀，按规范当作纯字符串版本）。
 fn expand_wildcard(part: &str) -> Result<Option<(Version, Version)>, VersionError> {
     let (core, pre, build) = split_suffix(part);
     if pre.is_some() || build.is_some() {
@@ -107,8 +104,11 @@ fn expand_wildcard(part: &str) -> Result<Option<(Version, Version)>, VersionErro
         0 => Err(VersionError(format!(
             "bare wildcard should be handled earlier: {part}"
         ))),
-        1 => Ok(Some((mk(nums[0], 0, 0), mk(nums[0] + 1, 0, 0)))),
-        _ => Ok(Some((mk(nums[0], nums[1], 0), mk(nums[0], nums[1] + 1, 0)))),
+        1 => Ok(Some((mk_floor(nums[0], 0, 0), mk_floor(nums[0] + 1, 0, 0)))),
+        _ => Ok(Some((
+            mk_floor(nums[0], nums[1], 0),
+            mk_floor(nums[0], nums[1] + 1, 0),
+        ))),
     }
 }
 
@@ -155,7 +155,19 @@ fn parse_term(part: &str) -> Result<Vec<VersionTerm>, VersionError> {
         };
     }
 
-    let base = Version::parse(rest)?;
+    // Fabric：不符合扩展 SemVer 的版本号按纯字符串处理：`<` / `>` 不允许，其余范围操作符按 `=` 处理
+    let base = match Version::parse(rest) {
+        Ok(v) => v,
+        Err(_) => {
+            let plain = Version::parse_fabric(rest)?;
+            return match op {
+                "gt" | "lt" => Err(VersionError(format!(
+                    "plain string version '{rest}' does not support '{op}' range operators (only `=` or `*`)"
+                ))),
+                _ => Ok(vec![VersionTerm::Eq(plain)]),
+            };
+        }
+    };
     match op {
         "eq" => Ok(vec![VersionTerm::Eq(base)]),
         "gt" => Ok(vec![VersionTerm::Gt(base)]),
@@ -163,7 +175,8 @@ fn parse_term(part: &str) -> Result<Vec<VersionTerm>, VersionError> {
         "lt" => Ok(vec![VersionTerm::Lt(base)]),
         "le" => Ok(vec![VersionTerm::Le(base)]),
         "tilde" => {
-            // ~1.2.3 → >=1.2.3 <1.3.0；~1.2 → >=1.2.0 <1.3.0；~1 → >=1.0.0 <2.0.0
+            // ~26.1-rc.2 → >=26.1-rc.2 <26.2-；~1.2.3 → >=1.2.3 <1.3.0-
+            // ~1.2 → >=1.2.0 <1.3.0-；~1 → >=1.0.0 <2.0.0-
             let given = rest
                 .split(['-', '+'])
                 .next()
@@ -171,16 +184,16 @@ fn parse_term(part: &str) -> Result<Vec<VersionTerm>, VersionError> {
                 .split('.')
                 .count();
             let upper = if given >= 2 {
-                mk(base.major, base.minor + 1, 0)
+                mk_floor(base.major, base.minor + 1, 0)
             } else {
-                mk(base.major + 1, 0, 0)
+                mk_floor(base.major + 1, 0, 0)
             };
             Ok(vec![VersionTerm::Ge(base), VersionTerm::Lt(upper)])
         }
         "caret" => {
-            // npm/Fabric 语义：
-            // ^1.2.3 → <2.0.0；^0.2.3 → <0.3.0；^0.0.3 → <0.0.4
-            // ^1.2 → <2.0.0；^0.2 → <0.3.0；^0.0 → <0.1.0；^1 → <2.0.0；^0 → <1.0.0
+            // Fabric 语义（文档：^26.2 == >=26.2 <27-）：
+            // ^1.2.3 → <2.0.0-；^0.2.3 → <0.3.0-；^0.0.3 → <0.0.4-
+            // ^1.2 → <2.0.0-；^0.2 → <0.3.0-；^0.0 → <0.1.0-；^1 → <2.0.0-；^0 → <1.0.0-
             let given = rest
                 .split(['-', '+'])
                 .next()
@@ -188,12 +201,12 @@ fn parse_term(part: &str) -> Result<Vec<VersionTerm>, VersionError> {
                 .split('.')
                 .count();
             let upper = match given {
-                1 => mk(base.major + 1, 0, 0),
-                2 if base.major > 0 => mk(base.major + 1, 0, 0),
-                2 => mk(0, base.minor + 1, 0),
-                _ if base.major > 0 => mk(base.major + 1, 0, 0),
-                _ if base.minor > 0 => mk(0, base.minor + 1, 0),
-                _ => mk(0, 0, base.patch + 1),
+                1 => mk_floor(base.major + 1, 0, 0),
+                2 if base.major > 0 => mk_floor(base.major + 1, 0, 0),
+                2 => mk_floor(0, base.minor + 1, 0),
+                _ if base.major > 0 => mk_floor(base.major + 1, 0, 0),
+                _ if base.minor > 0 => mk_floor(0, base.minor + 1, 0),
+                _ => mk_floor(0, 0, base.patch + 1),
             };
             Ok(vec![VersionTerm::Ge(base), VersionTerm::Lt(upper)])
         }
@@ -354,5 +367,106 @@ mod tests {
         assert!(VersionPredicate::parse(">>1.0").is_err());
         assert!(VersionPredicate::parse(">=1.x").is_err());
         assert!(VersionPredicate::parse("1.x.2").is_err());
+    }
+
+    #[test]
+    fn docs_semver_table() {
+        // 官方文档「Semantic Versioning Examples」表
+        assert!(m("26.1.2", "26.1.2"));
+        assert!(m("26.1.2", "26.1.2.0"));
+        assert!(!m("26.1.2", "26.1"));
+        assert!(m(">26", "26.1.2"));
+        assert!(!m(">26", "26"));
+        assert!(m(">=26.1", "26.1"));
+        assert!(!m(">=26.1", "26.0"));
+        assert!(m("<=26.1", "26.0"));
+        assert!(!m("<=26.1", "26.1.2"));
+        assert!(m(">26 <26.2", "26.1.2"));
+        assert!(m(">26 <26.2", "26.1-snapshot-1"));
+        assert!(!m(">26 <26.2", "26.2"));
+        assert!(m(">=26.1 <26.2", "26.1"));
+        assert!(!m(">=26.1 <26.2", "26.0"));
+
+        // ~26.1-rc.2 == >=26.1-rc.2 <26.2-
+        assert!(m("~26.1-rc.2", "26.1-rc.2"));
+        assert!(m("~26.1-rc.2", "26.1"));
+        assert!(m("~26.1-rc.2", "26.1.2"));
+        assert!(m("~26.1-rc.2", "26.1-snapshot-5"));
+        assert!(!m("~26.1-rc.2", "26.1-rc.1"));
+        assert!(!m("~26.1-rc.2", "26.2"));
+        assert!(!m("~26.1-rc.2", "26.2-rc.1"));
+        assert!(!m("~26.1-rc.2", "27.0.0"));
+
+        // ^26.2 == >=26.2 <27-
+        assert!(m("^26.2", "26.2"));
+        assert!(m("^26.2", "26.3"));
+        assert!(!m("^26.2", "26.1"));
+        assert!(!m("^26.2", "27.0.0-rc.1"));
+        assert!(!m("^26.2", "27.0.0"));
+
+        // 26.1.x == ~26.1-
+        assert!(m("26.1.x", "26.1-rc-3"));
+        assert!(m("26.1.x", "26.1"));
+        assert!(m("26.1.x", "26.1.2"));
+        assert!(!m("26.1.x", "26.2"));
+        assert!(!m("26.1.x", "26.2-rc.1"));
+        assert!(!m("26.1.x", "26.0"));
+        assert!(m("26.1.*", "26.1.4"));
+        assert!(m("26.1.X", "26.1.4"));
+
+        // 1.x == ^1-
+        assert!(m("1.x", "1.0.0-beta.4"));
+        assert!(m("1.x", "1.0.0"));
+        assert!(!m("1.x", "2.0.0-rc.1"));
+        assert!(!m("1.x", "26.1"));
+
+        // >26.2- <26.2：26.2 的所有快照，不含 26.2
+        assert!(m(">26.2- <26.2", "26.2-pre-1"));
+        assert!(m(">26.2- <26.2", "26.2-rc-1"));
+        assert!(!m(">26.2- <26.2", "26.2"));
+        assert!(!m(">26.2- <26.2", "26.1"));
+
+        // 四段版本
+        assert!(m(">=1.2.3.4 <1.2.3.10", "1.2.3.5"));
+        assert!(!m(">=1.2.3.4 <1.2.3.10", "1.2.3.10"));
+        assert!(m("1.2", "1.2.0.0"));
+    }
+
+    #[test]
+    fn plain_string_versions_follow_docs() {
+        let mf = |p: &str, ver: &str| {
+            VersionPredicate::parse(p)
+                .unwrap()
+                .matches(&Version::parse_fabric(ver).unwrap())
+        };
+        assert!(mf("*", "alpha"));
+        assert!(mf("=alpha", "alpha"));
+        assert!(mf("alpha", "alpha"));
+        // 其他范围操作符按 `=` 处理
+        assert!(mf("~alpha", "alpha"));
+        assert!(mf("^alpha", "alpha"));
+        assert!(mf(">=alpha", "alpha"));
+        assert!(mf("<=alpha", "alpha"));
+        assert!(!mf("~alpha", "beta"));
+        assert!(!mf("~alpha", "alpha4"));
+        assert!(mf("~alpha || ~beta", "beta"));
+        // `<` / `>` 对纯字符串版本不合法
+        assert!(VersionPredicate::parse("<alpha").is_err());
+        assert!(VersionPredicate::parse(">alpha").is_err());
+
+        // `.x` 带预发布后缀时按规范当作纯字符串版本（只做等值匹配）
+        assert!(VersionPredicate::parse("26.1.x-rc.1").is_ok());
+        assert!(mf("26.1.x-rc.1", "26.1.x-rc.1"));
+        assert!(!mf("26.1.x-rc.1", "26.1-rc.1"));
+
+        // 规范化后能交给 VersionReq（纯字符串用 `=字符串`）
+        let p = VersionPredicate::parse("~alpha").unwrap();
+        assert_eq!(p.normalize(), "=alpha");
+        let req = VersionReq::parse(&p.normalize()).unwrap();
+        assert!(req.matches(&Version::parse_fabric("alpha").unwrap()));
+        assert!(!req.matches(&Version::parse_fabric("beta").unwrap()));
+        let p2 = VersionPredicate::parse("26.1.x-rc.1").unwrap();
+        let req2 = VersionReq::parse(&p2.normalize()).unwrap();
+        assert!(req2.matches(&Version::parse_fabric("26.1.x-rc.1").unwrap()));
     }
 }

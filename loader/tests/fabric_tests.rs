@@ -214,7 +214,7 @@ fn jar_with_entrypoints_mixins_and_nested_jar() {
     assert_eq!(outer.manifest.depends.len(), 1);
     assert_eq!(
         outer.manifest.depends.get("nestedlib").unwrap(),
-        ">=0.2.0, <0.3.0"
+        ">=0.2.0, <0.3.0-"
     );
 
     let nested_mod = env
@@ -1183,4 +1183,109 @@ fn version_predicate_prerelease_trailing_dash_follows_docs() {
     assert!(caret.matches(&Version::parse("26.9.1").unwrap()));
     assert!(!caret.matches(&Version::parse("26.1").unwrap()));
     assert!(!caret.matches(&Version::parse("27.0.0").unwrap()));
+}
+
+#[test]
+fn extended_and_plain_versions_resolve_in_dependency_graph() {
+    use horizon_loader::graph::GraphError;
+
+    // 四段版本：1.2.3.4 ~ 1.2.3.10 正常满足；版本号不被截断成 1.2.3+...
+    let root = tmpdir("versions-ext");
+    write_mod_dir(
+        &root,
+        "fourlib",
+        r#"{"schemaVersion":1,"id":"fourlib","version":"1.2.3.10","environment":"*"}"#,
+        &[],
+    );
+    write_mod_dir(
+        &root,
+        "fouruser",
+        r#"{"schemaVersion":1,"id":"fouruser","version":"1.0.0","environment":"*","depends":{"fourlib":">=1.2.3.4 <1.2.3.11"}}"#,
+        &[],
+    );
+    let env = FabricEnvironment::discover(root.as_path(), &FabricBuiltins::default()).unwrap();
+    assert!(env.errors.is_empty(), "{:?}", env.errors);
+    let lib = env
+        .mods
+        .iter()
+        .find(|m| m.manifest.id == "fourlib")
+        .unwrap();
+    assert_eq!(lib.manifest.version, "1.2.3.10");
+    let plan = env
+        .resolve_for_side(Side::Client)
+        .expect("4-component range should match");
+    let pos = |id: &str| plan.order.iter().position(|x| x == id).unwrap();
+    assert!(pos("fourlib") < pos("fouruser"));
+
+    // 不满足：要求 >=1.2.3.11
+    let root_bad = tmpdir("versions-ext-bad");
+    write_mod_dir(
+        &root_bad,
+        "fourlib",
+        r#"{"schemaVersion":1,"id":"fourlib","version":"1.2.3.10","environment":"*"}"#,
+        &[],
+    );
+    write_mod_dir(
+        &root_bad,
+        "fouruser",
+        r#"{"schemaVersion":1,"id":"fouruser","version":"1.0.0","environment":"*","depends":{"fourlib":">=1.2.3.11"}}"#,
+        &[],
+    );
+    let env_bad =
+        FabricEnvironment::discover(root_bad.as_path(), &FabricBuiltins::default()).unwrap();
+    let errs = env_bad.resolve_for_side(Side::Client).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e, GraphError::VersionMismatch { .. })),
+        "{errs:?}"
+    );
+
+    // 纯字符串版本：`~alpha` 等价 `=alpha`，原样保留版本号；beta 不满足
+    let root_plain = tmpdir("versions-plain");
+    write_mod_dir(
+        &root_plain,
+        "plainlib",
+        r#"{"schemaVersion":1,"id":"plainlib","version":"alpha","environment":"*"}"#,
+        &[],
+    );
+    write_mod_dir(
+        &root_plain,
+        "plainuser",
+        r#"{"schemaVersion":1,"id":"plainuser","version":"1.0.0","environment":"*","depends":{"plainlib":"~alpha"}}"#,
+        &[],
+    );
+    let env_plain =
+        FabricEnvironment::discover(root_plain.as_path(), &FabricBuiltins::default()).unwrap();
+    assert!(env_plain.errors.is_empty(), "{:?}", env_plain.errors);
+    let plainlib = env_plain
+        .mods
+        .iter()
+        .find(|m| m.manifest.id == "plainlib")
+        .unwrap();
+    assert_eq!(plainlib.manifest.version, "alpha");
+    assert!(plainlib.manifest.semver().is_plain());
+    assert!(env_plain.resolve_for_side(Side::Client).is_ok());
+
+    let root_plain_bad = tmpdir("versions-plain-bad");
+    write_mod_dir(
+        &root_plain_bad,
+        "plainlib",
+        r#"{"schemaVersion":1,"id":"plainlib","version":"beta","environment":"*"}"#,
+        &[],
+    );
+    write_mod_dir(
+        &root_plain_bad,
+        "plainuser",
+        r#"{"schemaVersion":1,"id":"plainuser","version":"1.0.0","environment":"*","depends":{"plainlib":"~alpha"}}"#,
+        &[],
+    );
+    let env_pb =
+        FabricEnvironment::discover(root_plain_bad.as_path(), &FabricBuiltins::default()).unwrap();
+    let errs_pb = env_pb.resolve_for_side(Side::Client).unwrap_err();
+    assert!(
+        errs_pb
+            .iter()
+            .any(|e| matches!(e, GraphError::VersionMismatch { .. })),
+        "{errs_pb:?}"
+    );
 }
