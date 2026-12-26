@@ -53,10 +53,12 @@
 
 - 直接读取 `fabric.mod.json`（schemaVersion 0/1/2）、`*.jar`、解包目录与嵌套 jar（Jar-in-Jar）；ZIP 读取内置（存储 + deflate），不需要 `unzip`。
 - Fabric 版本谓词（`~ ^ >= <= > < =`、通配符 `1.19.x`、`||`、数组 OR）展开为 `VersionReq` 走统一依赖图。
-- 内置虚拟模组：`minecraft` / `fabricloader` / `java` / `fabric-api`（版本可配，`--fabric-api none` 表示不提供）。
+- 内置虚拟模组：`minecraft` / `fabricloader` / `java` / `fabric-api`，并默认提供 `fabric-api` 的 52 个模块 id（`fabric-item-api-v1`、`fabric-lifecycle-events-v1` 等；模块版本 `99.99.99` 可用 `--fabric-api-module-version` 覆盖、`--fabric-api-modules none` 关闭）。
 - **纯数据/资源模组**（无 entrypoints / mixins / accessWidener）→ `data-only (native)`，配方直接进 `RegistryPlan`，可以原生运行；
   **含 Java 入口点的模组** → `requires-jvm`：元数据、依赖、资源与配方都能原生加载，但 Java 字节码执行需要 JVM + `net.minecraft.*`/Fabric API 的 Java 兼容层（尚未实现）。
-- CLI：`horizon-loader fabric <mods-dir-or-jar> [--side client|server] [--minecraft <ver>] [--fabric-loader <ver>] [--java <ver>] [--fabric-api <ver|none>]`。
+- 静态校验：入口点类是否存在（`missing_entrypoints`）、mixin 配置 JSON 解析（类列表/injectors/required）、accessWidener 头与条目解析。
+- 接入加载器生命周期：`fabric::run_fabric(env, side, host, bus)`（CLI `fabric ... --run`）按拓扑序初始化纯数据模组（配方进 `RegistryPlan`、广播 `loader.pre_init/init/post_init`）、跳过并警告 `requires-jvm` 模组、最后把注册计划交给 `ModHostBridge`。
+- CLI：`horizon-loader fabric <mods-dir-or-jar> [--side client|server] [--minecraft <ver>] [--fabric-loader <ver>] [--java <ver>] [--fabric-api <ver|none>] [--fabric-api-modules none] [--fabric-api-module-version <ver>] [--run]`。
 
 ## 版本安装（选版本 → 复制 → 注入）与图形化界面
 
@@ -95,8 +97,8 @@ cargo run --manifest-path loader/Cargo.toml -- modlist loader/examples/mods enab
 cargo run --manifest-path loader/Cargo.toml -- config loader/examples/mods show create
 cargo run --manifest-path loader/Cargo.toml -- config loader/examples/mods set create speed.max 32
 
-# Fabric 兼容层：检查 Fabric 模组目录 / 单个 jar
-cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mods --side server
+# Fabric 兼容层：检查 Fabric 模组目录 / 单个 jar（加 --run 走一遍加载器生命周期并打印宿主注册结果）
+cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mods --side server --run
 
 # 版本安装：列出可选版本 / 安装到新版本（Fabric Installer 风格）
 cargo run --manifest-path loader/Cargo.toml -- versions <minecraft-dir>

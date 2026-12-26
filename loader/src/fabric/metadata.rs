@@ -12,6 +12,61 @@ pub const FABRIC_MOD_JSON: &str = "fabric.mod.json";
 /// Fabric API 兼容层对外声明的虚版本（仅用于依赖解析；不是真正的 Fabric API 实现）。
 pub const DEFAULT_FABRIC_API_VERSION: &str = "0.116.0";
 pub const DEFAULT_MINECRAFT_VERSION: &str = "1.21.1";
+/// Fabric API 兼容层声明提供的模块（真实 Fabric 模组经常直接依赖某个模块而不是整个 `fabric-api`）。
+pub const DEFAULT_FABRIC_API_MODULES: &[&str] = &[
+    "fabric-api-base",
+    "fabric-api-lookup-api-v1",
+    "fabric-biome-api-v1",
+    "fabric-block-api-v1",
+    "fabric-block-view-api-v2",
+    "fabric-blockrenderlayer-v1",
+    "fabric-client-tags-api-v1",
+    "fabric-command-api-v1",
+    "fabric-command-api-v2",
+    "fabric-commands-v2",
+    "fabric-content-registries-v0",
+    "fabric-convention-tags-v1",
+    "fabric-convention-tags-v2",
+    "fabric-crash-report-info-v1",
+    "fabric-data-attachment-api-v1",
+    "fabric-data-generation-api-v1",
+    "fabric-dimensions-v1",
+    "fabric-entity-events-v1",
+    "fabric-events-interaction-v0",
+    "fabric-game-rule-api-v1",
+    "fabric-item-api-v1",
+    "fabric-item-group-api-v1",
+    "fabric-key-binding-api-v1",
+    "fabric-keybindings-v0",
+    "fabric-lifecycle-events-v1",
+    "fabric-loot-api-v2",
+    "fabric-loot-api-v3",
+    "fabric-loot-tables-v1",
+    "fabric-message-api-v1",
+    "fabric-mining-level-api-v1",
+    "fabric-model-loading-api-v1",
+    "fabric-models-v0",
+    "fabric-networking-api-v1",
+    "fabric-networking-v0",
+    "fabric-object-builder-api-v1",
+    "fabric-particles-v1",
+    "fabric-recipe-api-v1",
+    "fabric-registry-sync-v0",
+    "fabric-renderer-api-v1",
+    "fabric-renderer-indigo",
+    "fabric-rendering-data-attachment-v1",
+    "fabric-rendering-fluids-v1",
+    "fabric-rendering-v0",
+    "fabric-rendering-v1",
+    "fabric-resource-conditions-api-v1",
+    "fabric-resource-loader-v0",
+    "fabric-screen-api-v1",
+    "fabric-screen-handler-api-v1",
+    "fabric-sound-api-v1",
+    "fabric-tag-attachments-v1",
+    "fabric-transfer-api-v1",
+    "fabric-transitive-access-wideners-v1",
+];
 pub const DEFAULT_FABRICLOADER_VERSION: &str = "0.16.10";
 pub const DEFAULT_JAVA_VERSION: &str = "21";
 
@@ -222,7 +277,16 @@ pub struct FabricBuiltins {
     pub java: String,
     /// Fabric API 兼容层声明的版本；`None` 表示不提供（依赖 `fabric-api` 的模组会报缺失）。
     pub fabric_api: Option<String>,
+    /// 兼容层同时声明的 Fabric API 模块 id；为空时只提供 `fabric-api` 本体。
+    pub fabric_api_modules: Vec<String>,
+    /// 这些模块对外声明的版本。真实 Fabric API 各模块版本号彼此独立且往往远高于
+    /// `fabric-api` 聚合版本（如 `fabric-item-api-v1` 需要 `>=1.x`），因此默认给一个足够高的
+    /// 兼容版本，满足真实模组常见的 `>=x` 依赖；需要精确匹配时可用 `--fabric-api-module-version` 覆盖。
+    pub fabric_api_module_version: String,
 }
+
+/// 默认的 Fabric API 模块兼容版本。
+pub const DEFAULT_FABRIC_API_MODULE_VERSION: &str = "99.99.99";
 
 impl Default for FabricBuiltins {
     fn default() -> Self {
@@ -231,20 +295,32 @@ impl Default for FabricBuiltins {
             fabricloader: DEFAULT_FABRICLOADER_VERSION.to_string(),
             java: DEFAULT_JAVA_VERSION.to_string(),
             fabric_api: Some(DEFAULT_FABRIC_API_VERSION.to_string()),
+            fabric_api_modules: DEFAULT_FABRIC_API_MODULES.iter().map(|s| s.to_string()).collect(),
+            fabric_api_module_version: DEFAULT_FABRIC_API_MODULE_VERSION.to_string(),
         }
     }
 }
 
 impl FabricBuiltins {
-    /// 内置虚拟模组版本（`minecraft` / `fabricloader` / `java` / `fabric-api`）。
+    /// 内置虚拟模组版本（`minecraft` / `fabricloader` / `java` / `fabric-api` 及其模块）。
     pub fn version_of(&self, id: &str) -> Option<&str> {
         match id {
             "minecraft" => Some(&self.minecraft),
             "fabricloader" => Some(&self.fabricloader),
             "java" => Some(&self.java),
             "fabric-api" => self.fabric_api.as_deref(),
+            other if self.fabric_api.is_some() && self.fabric_api_modules.iter().any(|m| m == other) => {
+                Some(self.fabric_api_module_version.as_str())
+            }
             _ => None,
         }
+    }
+
+    /// 提供一个不含任何 Fabric API（含模块）的配置。
+    pub fn without_fabric_api(&self) -> Self {
+        let mut out = self.clone();
+        out.fabric_api = None;
+        out
     }
 }
 

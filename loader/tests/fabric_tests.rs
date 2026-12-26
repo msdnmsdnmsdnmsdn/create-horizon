@@ -170,6 +170,7 @@ fn jar_with_entrypoints_mixins_and_nested_jar() {
         ("outermod.mixins.json", br#"{"required":true,"package":"com.example.mixin","mixins":[]}"#, true),
         ("outermod.client.mixins.json", b"{}", true),
         ("outermod.accesswidener", b"accessWidener v2 named", false),
+        ("com/example/OuterMod.class", b"\xCA\xFE\xBA\xBE", false),
         ("assets/outermod/lang/en_us.json", b"{}", true),
         ("META-INF/jars/nestedlib.jar", &nested, false),
     ]);
@@ -433,4 +434,215 @@ fn cli_fabric_subcommand_prints_summary_and_load_order() {
     let first = text.find("1. datamod").unwrap();
     let second = text.find("2. codemod").unwrap();
     assert!(first < second, "{text}");
+}
+
+// ---------------------------------------------------------------------------
+// Fabric API 虚拟模块 / 静态校验 / 生命周期运行
+// ---------------------------------------------------------------------------
+
+#[test]
+fn fabric_api_modules_satisfy_module_deps() {
+    let root = tmpdir("api-modules");
+    let mod_dir = write_mod_dir(
+        &root,
+        "itemmod",
+        r#"{
+            "schemaVersion": 1,
+            "id": "itemmod",
+            "version": "1.0.0",
+            "depends": {
+                "fabricloader": ">=0.15",
+                "minecraft": "~1.21",
+                "java": ">=17",
+                "fabric-api": "*",
+                "fabric-item-api-v1": ">=1.0.0",
+                "fabric-lifecycle-events-v1": "*"
+            }
+        }"#,
+        &[],
+    );
+    let builtins = FabricBuiltins::default();
+    assert!(builtins.version_of("fabric-item-api-v1").is_some());
+    let env = FabricEnvironment::discover(&mod_dir, &builtins).unwrap();
+    assert!(env.errors.is_empty(), "{:?}", env.errors);
+    let m = &env.mods[0];
+    // 内置消解后不应残留任何 depends
+    assert!(m.manifest.depends.is_empty(), "{:?}", m.manifest.depends);
+    assert!(env.resolve_for_side(Side::Client).is_ok());
+
+    // 关掉 Fabric API 模块（只保留 fabric-api 本体）→ 模块依赖无法满足
+    let mut no_modules = builtins.clone();
+    no_modules.fabric_api_modules.clear();
+    let env2 = FabricEnvironment::discover(&mod_dir, &no_modules).unwrap();
+    assert!(env2.resolve_for_side(Side::Client).is_err());
+
+    // without_fabric_api：fabric-api 与模块都不提供
+    let none = builtins.without_fabric_api();
+    assert!(none.version_of("fabric-api").is_none());
+    assert!(none.version_of("fabric-item-api-v1").is_none());
+    let env3 = FabricEnvironment::discover(&mod_dir, &none).unwrap();
+    // fabric-api / 模块没提供 → 变成普通外部依赖，依赖解析时报缺失
+    assert!(env3.resolve_for_side(Side::Client).is_err());
+}
+
+#[test]
+fn entrypoint_class_check_warns_when_class_missing() {
+    let root = tmpdir("entrypoint-class");
+    let jar = build_zip(&[
+        (
+            "fabric.mod.json",
+            br#"{"schemaVersion":1,"id":"noclass","version":"1.0.0","entrypoints":{"main":["com.example.Missing"],"client":[{"adapter":"kotlin","value":"com.example.Kt::init"}]}}"#,
+            true,
+        ),
+    ]);
+    let jar_path = root.join("noclass.jar");
+    fs::write(&jar_path, jar).unwrap();
+    let env = FabricEnvironment::discover(&jar_path, &FabricBuiltins::default()).unwrap();
+    assert_eq!(env.mods.len(), 1);
+    let m = &env.mods[0];
+    // 默认适配器入口点找不到 class → 记入 missing_entrypoints 并给 warning；
+    // 非默认适配器（kotlin）不做 class 路径检查
+    assert_eq!(m.missing_entrypoints.len(), 1);
+    assert!(m.missing_entrypoints[0].contains("com.example.Missing"));
+    assert!(env
+        .warnings
+        .iter()
+        .any(|w| w.contains("entrypoint class not found") && w.contains("com.example.Missing")));
+
+    // 把 class 放进 jar 后不再报缺失
+    let jar2 = build_zip(&[
+        (
+            "fabric.mod.json",
+            br#"{"schemaVersion":1,"id":"withclass","version":"1.0.0","entrypoints":{"main":["com.example.Present"]}}"#,
+            true,
+        ),
+        ("com/example/Present.class", b"\xCA\xFE\xBA\xBE", false),
+    ]);
+    let jar2_path = root.join("withclass.jar");
+    fs::write(&jar2_path, jar2).unwrap();
+    let env2 = FabricEnvironment::discover(&jar2_path, &FabricBuiltins::default()).unwrap();
+    assert!(env2.warnings.is_empty(), "{:?}", env2.warnings);
+    assert!(env2.mods[0].missing_entrypoints.is_empty());
+}
+
+#[test]
+fn mixin_configs_and_access_widener_are_parsed() {
+    let root = tmpdir("mixin-aw");
+    let dir = write_mod_dir(
+        &root,
+        "mixmod",
+        r#"{
+            "schemaVersion": 1,
+            "id": "mixmod",
+            "version": "1.0.0",
+            "entrypoints": {"main": ["com.example.MixMod"]},
+            "mixins": ["mixmod.mixins.json", "mixmod.broken.mixins.json"],
+            "accessWidener": "mixmod.accesswidener"
+        }"#,
+        &[
+            ("com/example/MixMod.class", "CAFEBABE"),
+            (
+                "mixmod.mixins.json",
+                r#"{"required":true,"package":"com.example.mixin","mixins":["A"],"client":["B","C"],"injectors":{"defaultRequire":1}}"#,
+            ),
+            ("mixmod.broken.mixins.json", "{ not json"),
+            (
+                "mixmod.accesswidener",
+                "accessWidener v2 named\naccessible class a/B\nmutable method a/B run ()V\n",
+            ),
+        ],
+    );
+    let env = FabricEnvironment::discover(&dir, &FabricBuiltins::default()).unwrap();
+    assert!(env.errors.is_empty(), "{:?}", env.errors);
+    let m = &env.mods[0];
+    assert_eq!(m.mixin_config_infos.len(), 1);
+    assert_eq!(m.mixin_config_infos[0].class_count(), 3);
+    assert_eq!(m.mixin_config_infos[0].injectors, 1);
+    assert_eq!(
+        m.mixin_config_infos[0].full_class_names()[0],
+        "com.example.mixin.A".to_string()
+    );
+    assert!(env
+        .warnings
+        .iter()
+        .any(|w| w.contains("mixmod.broken.mixins.json") && w.contains("invalid mixin config")));
+    let aw = m.access_widener_info.as_ref().expect("accessWidener parsed");
+    assert_eq!((aw.version.as_str(), aw.namespace.as_str()), ("v2", "named"));
+    assert_eq!((aw.classes, aw.methods, aw.fields), (1, 1, 0));
+    assert!(m.missing_entrypoints.is_empty());
+}
+
+#[test]
+fn run_fabric_initializes_data_mods_and_skips_jvm_mods() {
+    use horizon_loader::bridge::RecordingHost;
+    use horizon_loader::events::EventBus;
+    use horizon_loader::fabric::run_fabric;
+    use horizon_loader::loader::{Phase, PhaseEvent};
+
+    let root = tmpdir("run-fabric");
+    write_mod_dir(
+        &root,
+        "base_data",
+        r#"{"schemaVersion":1,"id":"base_data","version":"1.0.0","environment":"*"}"#,
+        &[("data/base_data/recipe/r1.json", RECIPE_JSON)],
+    );
+    write_mod_dir(
+        &root,
+        "child_data",
+        r#"{"schemaVersion":1,"id":"child_data","version":"1.0.0","environment":"*","depends":{"base_data":">=1.0.0"}}"#,
+        &[("data/child_data/recipe/r2.json", RECIPE_JSON)],
+    );
+    write_mod_dir(
+        &root,
+        "code_mod",
+        r#"{"schemaVersion":1,"id":"code_mod","version":"1.0.0","environment":"*","entrypoints":{"main":["com.example.CodeMod"]}}"#,
+        &[("com/example/CodeMod.class", "CAFEBABE")],
+    );
+    let env = FabricEnvironment::discover(root.as_path(), &FabricBuiltins::default()).unwrap();
+    assert!(env.errors.is_empty(), "{:?}", env.errors);
+
+    let bus = EventBus::new();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    for phase in [Phase::PreInit, Phase::Init, Phase::PostInit] {
+        let seen = seen.clone();
+        bus.on(phase.event_name(), 0, move |payload| {
+            let ev = payload.downcast_ref::<PhaseEvent>().unwrap();
+            seen.lock().unwrap().push(format!("{}@{}", ev.mod_id, phase.event_name()));
+        });
+    }
+    let mut host = RecordingHost::default();
+    let report = run_fabric(&env, Side::Client, &mut host, &bus).unwrap();
+
+    // 拓扑序：base_data 先于 child_data
+    let pos = |id: &str| report.order.iter().position(|x| x == id).unwrap();
+    assert!(pos("base_data") < pos("child_data"));
+    assert_eq!(report.loaded_data_only, vec!["base_data".to_string(), "child_data".to_string()]);
+    assert_eq!(report.skipped_jvm, vec!["code_mod".to_string()]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.recipes_registered, 2);
+    assert_eq!(report.phases_run, 6);
+    assert_eq!(report.events_dispatched, 6);
+    let events = seen.lock().unwrap().clone();
+    assert_eq!(events.len(), 6);
+    assert!(events.contains(&"base_data@loader.init".to_string()));
+    assert!(events.contains(&"child_data@loader.post_init".to_string()));
+    assert!(!events.iter().any(|e| e.starts_with("code_mod@")));
+    // 宿主收到 2 条配方，JVM 模组被警告跳过
+    assert_eq!(host.recipes.len(), 2);
+    assert!(host
+        .logs
+        .iter()
+        .any(|(lvl, msg)| *lvl == horizon_loader::LogLevel::Warn && msg.contains("code_mod")));
+
+    // CLI --run 也能跑通并打印汇总
+    let out = Command::new(bin())
+        .args(["fabric", root.to_str().unwrap(), "--run"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("fabric runtime:"), "{stdout}");
+    assert!(stdout.contains("native/data-only initialized: 2"), "{stdout}");
+    assert!(stdout.contains("skipped (requires JVM): 1"), "{stdout}");
+    assert!(stdout.contains("recipes registered: 2"), "{stdout}");
 }

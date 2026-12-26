@@ -7,6 +7,10 @@
 //! - **含 Java 字节码的模组**：元数据、依赖、资源、配方都能原生加载；但真正执行 Java 入口点
 //!   需要 JVM + `net.minecraft.*` / Fabric API 的 Java 兼容层，当前标记为 `RequiresJvm`，不会假装能跑。
 
+use super::checks::{
+    missing_entrypoint_classes, parse_access_widener, parse_mixin_config, AccessWidenerInfo,
+    MixinConfigInfo,
+};
 use super::metadata::{FabricBuiltins, FabricMetaError, FabricModJson, FABRIC_MOD_JSON};
 use crate::graph::{resolve, GraphError, LoadPlan};
 use crate::jar::{ZipArchive, ZipError};
@@ -66,6 +70,12 @@ pub struct FabricMod {
     /// 声明了但没在模组里找到的 mixin 配置（非致命，记 warning）。
     pub missing_mixin_configs: Vec<String>,
     pub access_widener: Option<String>,
+    /// 解析后的 mixin 配置（声明了且文件存在且 JSON 合法）。
+    pub mixin_config_infos: Vec<MixinConfigInfo>,
+    /// 解析后的 accessWidener（声明了且文件存在且格式合法）。
+    pub access_widener_info: Option<AccessWidenerInfo>,
+    /// 声明了但模组里找不到 `.class` 的入口点类（Fabric 启动时会报 Entrypoint not found）。
+    pub missing_entrypoints: Vec<String>,
     /// 模组内嵌套 jar 的条目路径。
     pub nested_jars: Vec<String>,
 }
@@ -128,6 +138,66 @@ impl std::fmt::Display for FabricDiscoverError {
 impl std::error::Error for FabricDiscoverError {}
 
 /// 发现结果：成功加载的模组 + 单个模组的错误/警告（不因一个坏 jar 中断整个目录扫描）。
+struct StaticChecks {
+    missing_entrypoints: Vec<String>,
+    mixin_config_infos: Vec<MixinConfigInfo>,
+    access_widener_info: Option<AccessWidenerInfo>,
+    warnings: Vec<String>,
+}
+
+/// 对单个模组（目录或 jar）做静态校验：入口点类是否存在、mixin 配置/accessWidener 能否解析。
+/// `has` 判断模组内相对路径是否存在，`read` 读取文本内容。
+fn run_static_checks<F, R>(metadata: &FabricModJson, has: &F, mut read: R) -> StaticChecks
+where
+    F: Fn(&str) -> bool,
+    R: FnMut(&str) -> Option<String>,
+{
+    let mut warnings = Vec::new();
+    let missing_entrypoints = missing_entrypoint_classes(metadata, &|p| has(p));
+    for desc in &missing_entrypoints {
+        warnings.push(format!("entrypoint class not found in mod: {desc}"));
+    }
+    let mut mixin_config_infos = Vec::new();
+    for cfg in metadata.mixin_configs() {
+        let rel = if has(&cfg) {
+            Some(cfg.clone())
+        } else if let Some((ns, p)) = cfg.split_once(':') {
+            let candidate = format!("assets/{ns}/{p}");
+            if has(&candidate) { Some(candidate) } else { None }
+        } else {
+            None
+        };
+        let Some(rel) = rel else {
+            continue; // 缺失由调用方统一报 warning
+        };
+        match read(&rel) {
+            Some(text) => match parse_mixin_config(&cfg, &text) {
+                Ok(info) => mixin_config_infos.push(info),
+                Err(e) => warnings.push(format!("mixin config invalid: {e}")),
+            },
+            None => warnings.push(format!("mixin config unreadable: {rel}")),
+        }
+    }
+    let mut access_widener_info = None;
+    if let Some(aw) = metadata.access_widener.as_deref() {
+        if has(aw) {
+            match read(aw) {
+                Some(text) => match parse_access_widener(&text) {
+                    Ok(info) => access_widener_info = Some(info),
+                    Err(e) => warnings.push(format!("{aw}: invalid accessWidener: {e}")),
+                },
+                None => warnings.push(format!("accessWidener unreadable: {aw}")),
+            }
+        }
+    }
+    StaticChecks {
+        missing_entrypoints,
+        mixin_config_infos,
+        access_widener_info,
+        warnings,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct FabricEnvironment {
     pub mods: Vec<FabricMod>,
@@ -326,6 +396,12 @@ impl FabricEnvironment {
                 }),
             }
         }
+        let checks = run_static_checks(&metadata, &|p| all.iter().any(|rel| rel == p), |rel| {
+            fs::read_to_string(dir.join(rel)).ok()
+        });
+        for w in &checks.warnings {
+            self.warnings.push(format!("{}: {w}", manifest.id));
+        }
         let mixin_configs = metadata.mixin_configs();
         let access_widener = metadata.access_widener.clone();
         self.mods.push(FabricMod {
@@ -339,6 +415,9 @@ impl FabricEnvironment {
             mixin_configs,
             missing_mixin_configs: missing,
             access_widener,
+            mixin_config_infos: checks.mixin_config_infos,
+            access_widener_info: checks.access_widener_info,
+            missing_entrypoints: checks.missing_entrypoints,
             nested_jars: nested,
         });
     }
@@ -477,6 +556,12 @@ impl FabricEnvironment {
             }
         }
 
+        let checks = run_static_checks(&metadata, &|p| archive.contains(p), |rel| {
+            archive.read_str(rel).ok().flatten()
+        });
+        for w in &checks.warnings {
+            self.warnings.push(format!("{}: {w}", manifest.id));
+        }
         let mixin_configs = metadata.mixin_configs();
         let access_widener = metadata.access_widener.clone();
         self.mods.push(FabricMod {
@@ -490,6 +575,9 @@ impl FabricEnvironment {
             mixin_configs,
             missing_mixin_configs: missing,
             access_widener,
+            mixin_config_infos: checks.mixin_config_infos,
+            access_widener_info: checks.access_widener_info,
+            missing_entrypoints: checks.missing_entrypoints,
             nested_jars: nested,
         });
     }

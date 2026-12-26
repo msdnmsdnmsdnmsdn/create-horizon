@@ -22,7 +22,8 @@ cargo install --path loader --locked
 
 # 检查一个 Fabric mods 目录（.jar、解包目录、嵌套 jar 都支持）
 horizon-loader fabric <mods-dir-or-jar> [--side client|server] \
-  [--minecraft 1.21.1] [--fabric-loader 0.16.10] [--java 21] [--fabric-api 0.116.0|none]
+  [--minecraft 1.21.1] [--fabric-loader 0.16.10] [--java 21] [--fabric-api 0.116.0|none] \
+  [--fabric-api-modules none|all] [--fabric-api-module-version 99.99.99] [--run]
 
 # 仓库自带示例
 cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mods --side server
@@ -36,6 +37,11 @@ cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mod
 - **清单**：`fabric.mod.json` 的 `schemaVersion`（0/1/2）、`id`、`version`（宽松版本号归一化，如 `v1.2.3` / `1.2.3.4` / 带 `+build`）、`name`、`description`、`environment`、`entrypoints`（字符串 / 数组 / `{adapter, value}`）、`depends` / `recommends` / `suggests`、`breaks` / `conflicts`、`provides`、`jars`、`mixins`（字符串 / 数组 / `{config, environment}`）、`accessWidener`、`authors`（字符串或 `{name}`）、`license`、`contact`、`icon`、`custom`。
 - **版本谓词**（`fabric::predicate`）：`*`、精确、`> >= < <= =`、`~`、`^`、通配符 `1.19.x` / `1.x` / `x`、空格或逗号 AND、`||` OR、字符串数组 OR、操作符与版本间可留空格（`>= 0.14.9`）；展开成加载器 `VersionReq` 后走统一依赖图。
 - **内置模组**：`minecraft`、`fabricloader`、`java`、`fabric-api` 由 `FabricBuiltins` 提供版本并在转换清单时校验消解；`fabric-api` 可以设为 `none`，此时依赖它的模组会报缺失。
+- **Fabric API 模块虚拟模组**：真实 Fabric 模组常直接依赖 `fabric-item-api-v1` / `fabric-lifecycle-events-v1` 等模块 id。兼容层默认声明 `DEFAULT_FABRIC_API_MODULES` 里的 50 余个模块 id 为已提供，模块版本默认为 `99.99.99`（`fabric_api_module_version`，覆盖真实模组常见的 `>=x` 依赖；可命令行覆盖或用 `--fabric-api-modules none` 关掉）。
+- **静态校验**（`fabric::checks`，不需要 JVM）：
+  - 入口点类存在性：默认/`java` 适配器的入口点（支持 `com.example.Mod`、`com.example.Mod::method`、内部类 `Outer$Inner`）在 jar/目录里必须有对应 `.class`，缺失记入 `missing_entrypoints` 并给 warning（非默认适配器如 `kotlin` 不按类路径检查）；
+  - mixin 配置解析：`required`（默认 true）、`package`、`compatibilityLevel`、`refmap`、`mixins`/`client`/`server` 类列表、`injectors` 数量，JSON 非法给 warning；
+  - accessWidener 解析：校验 `accessWidener v1|v2 named|official|intermediary` 头与 `accessible|extendable|mutable` × `class|method|field` 每条语句的字段数，统计条目数，非法给 warning。
 - **发现**（`fabric::runtime`）：
   - 单个 `.jar`、解包的模组目录（含 `fabric.mod.json`）、mods 目录（扫描子目录与 `*.jar`）；
   - ZIP 读取器 `jar.rs`（存储 + deflate，无需外部 `unzip`）；
@@ -44,9 +50,11 @@ cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mod
 - **数据与资源**：`data/<ns>/recipe/**.json` 提取为 `RecipeDecl`；`assets/`、`data/` 其余文件列清单；校验声明的 mixin 配置与 accessWidener 文件是否真的在包内（缺失记 warning）。
 - **按侧**：`environment` 为 `client` / `server` 的模组在对应侧被过滤（`resolve_for_side`、`register_data_only`）。
 - **原生注册**：`FabricEnvironment::register_data_only(side, &mut RegistryPlan)` 只注册 `DataOnly` 模组的配方，`RequiresJvm` 模组写入 `skipped_jvm`。
+- **接入加载器生命周期**（`fabric::run_fabric` / CLI `--run`）：按当前 side 解析依赖图 → 拓扑序逐个模组：`DataOnly` 模组把配方加入 `RegistryPlan` 并通过 `EventBus` 广播 `loader.pre_init` / `loader.init` / `loader.post_init`（`PhaseEvent`），最后 `ModHostBridge::apply_registry` 整体交给宿主；`RequiresJvm` 模组只加载元数据并记入 `skipped_jvm` + warning；失败模组的依赖方同样撤下。返回 `FabricRunReport`（order / loaded_data_only / skipped_jvm / failed / phases_run / events_dispatched / recipes_registered）。CLI `--run` 用内存宿主 `RecordingHost` 跑一遍并打印汇总。
 
 ## 后续路线（按优先级）
 
+0. ~~Fabric API 模块虚拟模组 / 入口点类存在性 / mixin 配置与 accessWidener 解析 / Fabric 环境接入 loader 生命周期（事件总线 + 宿主桥）~~ —— 已完成。
 1. **资源/数据真正进引擎**：把 `assets/`（模型、贴图、语言）与 `data/`（loot table、tags、advancement）接入 Horizon 资源与数据包加载器；目前只提取配方并列出其余文件。
 2. **Fabric API 的 Rust 侧适配层**：注册表（`Registry.register`）、事件（`ServerLifecycleEvents` / `PlayerEvents`）、物品组、命令等映射到 `mod_api`。
 3. **JVM 桥（执行 Java 模组代码）**：嵌入 JVM 调用 `ModInitializer.onInitialize`，提供 `net.fabricmc.loader.api.*` 桩；需要为 `net.minecraft.*` 提供 Java 兼容层（工作量最大的部分）。

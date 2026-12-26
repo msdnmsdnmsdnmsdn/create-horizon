@@ -5,7 +5,9 @@
 //! - `horizon-loader modlist <mods-dir> enable <id>` / `disable <id>`：改写 `mods.list.json`。
 
 use horizon_loader::config::set_path;
-use horizon_loader::fabric::{FabricBuiltins, FabricEnvironment, NativeSupport};
+use horizon_loader::bridge::RecordingHost;
+use horizon_loader::events::EventBus;
+use horizon_loader::fabric::{run_fabric, FabricBuiltins, FabricEnvironment, NativeSupport};
 use horizon_loader::install::{self, InstallRequest, VersionSummary};
 use horizon_loader::window;
 use horizon_loader::{discover, resolve, ConfigStore, ModList, Side, Version};
@@ -21,7 +23,7 @@ fn usage() -> ExitCode {
     eprintln!("       horizon-loader config <mods-dir> show <id>");
     eprintln!("       horizon-loader config <mods-dir> set <id> <key[.subkey]> <json-value>");
     eprintln!(
-        "       horizon-loader fabric <dir-or-jar> [--minecraft <ver>] [--fabric-loader <ver>] [--java <ver>] [--fabric-api <ver|none>] [--side client|server]"
+        "       horizon-loader fabric <dir-or-jar> [--minecraft <ver>] [--fabric-loader <ver>] [--java <ver>] [--fabric-api <ver|none>] [--fabric-api-modules none|all] [--fabric-api-module-version <ver>] [--side client|server] [--run]"
     );
     eprintln!("       horizon-loader versions <version-dir|versions-dir|minecraft-dir>");
     eprintln!(
@@ -300,6 +302,12 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
     if let Some(v) = flag("--fabric-api") {
         builtins.fabric_api = if v == "none" { None } else { Some(v) };
     }
+    if flag("--fabric-api-modules").as_deref() == Some("none") {
+        builtins.fabric_api_modules.clear();
+    }
+    if let Some(v) = flag("--fabric-api-module-version") {
+        builtins.fabric_api_module_version = v;
+    }
     let side = match flag("--side").as_deref() {
         None => Side::Client,
         Some(text) => match Side::parse(text) {
@@ -321,11 +329,13 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
     };
     println!("fabric environment: {}", root_path.display());
     println!(
-        "builtins: minecraft={} fabricloader={} java={} fabric-api={}",
+        "builtins: minecraft={} fabricloader={} java={} fabric-api={} (modules={}, module-version={})",
         builtins.minecraft,
         builtins.fabricloader,
         builtins.java,
-        builtins.fabric_api.as_deref().unwrap_or("<not provided>")
+        builtins.fabric_api.as_deref().unwrap_or("<not provided>"),
+        builtins.fabric_api_modules.len(),
+        builtins.fabric_api_module_version
     );
     println!(
         "discovered {} mod(s) for side {}",
@@ -364,7 +374,28 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
             m.nested_jars.len()
         );
         if let Some(aw) = &m.access_widener {
-            println!("      accessWidener: {aw}");
+            match &m.access_widener_info {
+                Some(info) => println!(
+                    "      accessWidener: {aw} ({} {}, entries: class={} method={} field={})",
+                    info.version, info.namespace, info.classes, info.methods, info.fields
+                ),
+                None => println!("      accessWidener: {aw} (unparsed / missing)"),
+            }
+        }
+        for mc in &m.mixin_config_infos {
+            println!(
+                "      mixin config {}: {} mixin class(es) (common={} client={} server={}), injectors={}{}",
+                mc.config,
+                mc.class_count(),
+                mc.mixins.len(),
+                mc.client.len(),
+                mc.server.len(),
+                mc.injectors,
+                if mc.required { ", required" } else { "" }
+            );
+        }
+        if !m.missing_entrypoints.is_empty() {
+            println!("      missing entrypoint classes: {}", m.missing_entrypoints.join("; "));
         }
         total_recipes += m.recipes.len();
     }
@@ -383,6 +414,34 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
             println!("load order ({} mod(s)):", plan.order.len());
             for (i, id) in plan.order.iter().enumerate() {
                 println!("  {}. {id}", i + 1);
+            }
+            if args.iter().any(|a| a == "--run") {
+                // --run：用内存宿主 RecordingHost 跑一遍加载器生命周期（事件总线 + 注册计划）
+                let mut host = RecordingHost::default();
+                let bus = EventBus::new();
+                match run_fabric(&env, side, &mut host, &bus) {
+                    Ok(report) => {
+                        println!("fabric runtime:");
+                        for line in report.summary_lines() {
+                            println!("  {line}");
+                        }
+                        println!(
+                            "host registry: blocks={} items={} recipes={}",
+                            host.blocks.len(),
+                            host.items.len(),
+                            host.recipes.len()
+                        );
+                        if !report.failed.is_empty() {
+                            return ExitCode::from(1);
+                        }
+                    }
+                    Err(errors) => {
+                        for e in &errors {
+                            println!("error: {e}");
+                        }
+                        return ExitCode::from(1);
+                    }
+                }
             }
         }
         Err(errors) => {
