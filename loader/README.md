@@ -58,14 +58,21 @@
   **含 Java 入口点的模组** → `requires-jvm`：元数据、依赖、资源与配方都能原生加载，但 Java 字节码执行需要 JVM + `net.minecraft.*`/Fabric API 的 Java 兼容层（尚未实现）。
 - CLI：`horizon-loader fabric <mods-dir-or-jar> [--side client|server] [--minecraft <ver>] [--fabric-loader <ver>] [--java <ver>] [--fabric-api <ver|none>]`。
 
-## 版本安装（选版本 → 复制 → 注入）
+## 版本安装（选版本 → 复制 → 注入）与图形化界面
 
 对齐原版 Fabric Installer 的客户端安装流程，细节见 [`docs/INSTALL.md`](../docs/INSTALL.md)：
 
 ```bash
 horizon-loader versions <version-dir|versions-dir|minecraft-dir>
 horizon-loader install <path> --version 1.21.1 [--name <new-id>] [--loader-jar <path>] [--no-profile] [--force] [--dry-run]
+
+# 图形化安装器（本地网页 UI，只监听 127.0.0.1；默认自动开浏览器）
+horizon-loader gui [<path>] [--port 7878] [--host 127.0.0.1] [--no-open]
 ```
+
+`gui` 会起一个本机 HTTP 服务并内嵌单文件页面：左边输入/浏览选择 `.minecraft` 或版本文件夹 → 列出可选版本 →
+设置新版本名、loader 版本、loader jar、是否写入启动配置/覆盖 → 「预览」或「开始安装」，
+接口为 `/api/info`、`/api/state`、`/api/fs`（目录浏览）、`/api/install`。
 
 - 选中的版本文件夹被复制到 `versions/<new-id>/`（jar 重命名为 `<new-id>.jar`，其余文件原样复制，原版本不动）；
 - 注入 `<new-id>.json`：`id` / `inheritsFrom` / `mainClass`（`org.horizon.loader.launch.Main`）/ `libraries`（`org.horizon:horizon-loader:<ver>`）/ `arguments.jvm`（`-Dhorizon.loader.version=...`、`-DFabricMcEmu=net.minecraft.client.main.Main`）/ `horizonLoader` 元信息；
@@ -94,6 +101,9 @@ cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mod
 # 版本安装：列出可选版本 / 安装到新版本（Fabric Installer 风格）
 cargo run --manifest-path loader/Cargo.toml -- versions <minecraft-dir>
 cargo run --manifest-path loader/Cargo.toml -- install <minecraft-dir> --version 1.21.1
+
+# 图形化安装器（浏览器打开 http://127.0.0.1:7878）
+cargo run --manifest-path loader/Cargo.toml -- gui <minecraft-dir> --no-open
 ```
 
 ## 现状 / 没做的

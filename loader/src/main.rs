@@ -6,6 +6,7 @@
 
 use horizon_loader::config::set_path;
 use horizon_loader::fabric::{FabricBuiltins, FabricEnvironment, NativeSupport};
+use horizon_loader::gui::{self, ServeOptions};
 use horizon_loader::install::{self, InstallRequest, VersionSummary};
 use horizon_loader::{discover, resolve, ConfigStore, ModList, Side, Version};
 use std::collections::BTreeMap;
@@ -26,6 +27,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "       horizon-loader install <version-dir|versions-dir|minecraft-dir> [--version <id>] [--name <new-id>] [--loader-version <ver>] [--loader-jar <path>] [--no-profile] [--force] [--dry-run]"
     );
+    eprintln!("       horizon-loader gui [<path>] [--port 7878] [--host 127.0.0.1] [--no-open]");
     ExitCode::from(2)
 }
 
@@ -518,6 +520,54 @@ fn cmd_install(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `gui`：启动本地图形化安装器（网页 UI），流程同 Fabric Installer。
+fn cmd_gui(args: &[String]) -> ExitCode {
+    let mut opts = ServeOptions::new(env!("CARGO_PKG_VERSION"));
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--port" => {
+                let Some(v) = args.get(i + 1) else { return usage(); };
+                match v.parse::<u16>() {
+                    Ok(p) => opts.port = p,
+                    Err(_) => {
+                        eprintln!("invalid port: {v}");
+                        return ExitCode::from(2);
+                    }
+                }
+                i += 2;
+            }
+            "--host" => {
+                let Some(v) = args.get(i + 1) else { return usage(); };
+                opts.host = v.clone();
+                i += 2;
+            }
+            "--no-open" => {
+                opts.open_browser = false;
+                i += 1;
+            }
+            other if other.starts_with("--") => {
+                eprintln!("unknown option: {other}");
+                return usage();
+            }
+            other => {
+                opts.initial_path = Some(PathBuf::from(other));
+                i += 1;
+            }
+        }
+    }
+    if opts.host != "127.0.0.1" && opts.host != "localhost" && opts.host != "::1" {
+        eprintln!("warning: GUI 监听在 {}，局域网内其他机器也能访问；仅本机使用建议保持 127.0.0.1", opts.host);
+    }
+    match gui::serve(opts) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("gui error: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -527,6 +577,7 @@ fn main() -> ExitCode {
         Some("fabric") => cmd_fabric(&args),
         Some("versions") => cmd_versions(&args),
         Some("install") => cmd_install(&args),
+        Some("gui") => cmd_gui(&args),
         _ => usage(),
     }
 }

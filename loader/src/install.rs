@@ -628,6 +628,47 @@ pub struct VersionSummary {
     pub inherits_from: Option<String>,
 }
 
+impl VersionSummary {
+    /// 该版本是否已经注入过本加载器（`mainClass == LOADER_MAIN_CLASS`）。
+    pub fn is_loader_injected(&self) -> bool {
+        self.main_class.as_deref() == Some(LOADER_MAIN_CLASS)
+    }
+}
+
+/// `inspect_path` 的结果：一个路径（版本文件夹 / versions/ / .minecraft 根目录）里能看到的版本与布局。
+#[derive(Clone, Debug)]
+pub struct InspectedPath {
+    pub path: PathBuf,
+    pub versions_dir: PathBuf,
+    pub minecraft_root: Option<PathBuf>,
+    /// 当 `path` 直接就是一个版本文件夹时，这是那个版本。
+    pub direct_version: Option<VersionSummary>,
+    /// 可选的版本列表（`versions_dir` 下所有带 json 的版本文件夹）。
+    pub versions: Vec<VersionSummary>,
+}
+
+/// 查看一个路径里有哪些可选版本（GUI / CLI 共用）。
+pub fn inspect_path(path: &Path) -> Result<InspectedPath, InstallError> {
+    let layout = resolve_layout(path)?;
+    let mut versions = Vec::new();
+    for id in list_versions(&layout.versions_dir) {
+        if let Some(sum) = summarize_version(&layout.versions_dir.join(&id)) {
+            versions.push(sum);
+        }
+    }
+    let direct_version = layout
+        .direct_version_dir
+        .as_ref()
+        .and_then(|d| summarize_version(d));
+    Ok(InspectedPath {
+        path: path.to_path_buf(),
+        versions_dir: layout.versions_dir,
+        minecraft_root: layout.minecraft_root,
+        direct_version,
+        versions,
+    })
+}
+
 pub fn summarize_version(dir: &Path) -> Option<VersionSummary> {
     let json_path = version_json_in_dir(dir)?;
     let doc = read_json(&json_path).ok()?;
