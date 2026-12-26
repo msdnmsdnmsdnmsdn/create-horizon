@@ -9,7 +9,8 @@ fn bin() -> &'static str {
 }
 
 fn tmpdir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("horizon-loader-cli-{name}-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("horizon-loader-cli-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -112,20 +113,27 @@ fn config_cli_show_and_set() {
         r#"{"schemaVersion":1,"id":"mymod","version":"1.0.0"}"#,
     )
     .unwrap();
-    fs::write(
-        dir.join("m/mods.list.json"),
-        "not a manifest - ignored",
-    )
-    .unwrap();
+    fs::write(dir.join("m/mods.list.json"), "not a manifest - ignored").unwrap();
     // 手动写一份配置再 set 嵌套键
     fs::create_dir_all(dir.join("config")).unwrap();
     fs::write(dir.join("config/mymod.json"), "{\"speed\": 32}\n").unwrap();
 
     let out = Command::new(bin())
-        .args(["config", dir.to_str().unwrap(), "set", "mymod", "client.fov", "90"])
+        .args([
+            "config",
+            dir.to_str().unwrap(),
+            "set",
+            "mymod",
+            "client.fov",
+            "90",
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     let out = Command::new(bin())
         .args(["config", dir.to_str().unwrap(), "show", "mymod"])
@@ -143,7 +151,14 @@ fn config_cli_show_and_set() {
         .unwrap();
     assert!(!out.status.success());
     let out = Command::new(bin())
-        .args(["config", dir.to_str().unwrap(), "set", "mymod", "a", "{not json"])
+        .args([
+            "config",
+            dir.to_str().unwrap(),
+            "set",
+            "mymod",
+            "a",
+            "{not json",
+        ])
         .output()
         .unwrap();
     assert!(!out.status.success());

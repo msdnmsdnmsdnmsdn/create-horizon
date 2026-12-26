@@ -11,8 +11,11 @@ use super::checks::{
     missing_entrypoint_classes, parse_access_widener, parse_mixin_config, AccessWidenerInfo,
     MixinConfigInfo,
 };
+use super::conditions::ConditionContext;
 use super::datapack::{scan_payload, PayloadSummary};
-use super::metadata::{FabricBuiltins, FabricMetaError, FabricModJson, FABRIC_MOD_JSON};
+use super::metadata::{
+    schema_version_is_first, FabricBuiltins, FabricMetaError, FabricModJson, FABRIC_MOD_JSON,
+};
 use crate::graph::{resolve, GraphError, LoadPlan};
 use crate::jar::{ZipArchive, ZipError};
 use crate::manifest::{Manifest, Side};
@@ -104,6 +107,23 @@ impl FabricMod {
     pub fn entrypoints(&self, name: &str) -> Vec<super::metadata::EntrypointValue> {
         self.metadata.entrypoints_named(name)
     }
+
+    /// 指定侧生效的 mixin 配置（尊重每条 mixin 声明上的 `environment` 字段）。
+    pub fn mixin_configs_for_side(&self, side: Side) -> Vec<String> {
+        let side_name = match side {
+            Side::Client => "client",
+            Side::Server => "server",
+        };
+        self.metadata
+            .mixin_entries()
+            .into_iter()
+            .filter(|e| match e.environment() {
+                None | Some("*") => true,
+                Some(env) => env == side_name,
+            })
+            .map(|e| e.config().to_string())
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -156,6 +176,30 @@ where
     R: FnMut(&str) -> Option<String>,
 {
     let mut warnings = Vec::new();
+    // `icon`：字符串路径或 {宽度: 路径} 映射，规范要求是包内 PNG；声明了但包内不存在给 warning
+    let mut check_icon = |p: &str| {
+        if p.starts_with("http://") || p.starts_with("https://") || p.starts_with("data:") {
+            return;
+        }
+        if !has(p) {
+            warnings.push(format!("icon file not found in mod: {p}"));
+        }
+    };
+    if let Some(icon) = &metadata.icon {
+        match icon {
+            serde_json::Value::String(p) => check_icon(p),
+            serde_json::Value::Object(map) => {
+                for v in map.values() {
+                    if let Some(p) = v.as_str() {
+                        check_icon(p);
+                    }
+                }
+            }
+            _ => {
+                warnings.push("icon must be a string path or an object of size -> path".to_string())
+            }
+        }
+    }
     let missing_entrypoints = missing_entrypoint_classes(metadata, &|p| has(p));
     for desc in &missing_entrypoints {
         warnings.push(format!("entrypoint class not found in mod: {desc}"));
@@ -166,7 +210,11 @@ where
             Some(cfg.clone())
         } else if let Some((ns, p)) = cfg.split_once(':') {
             let candidate = format!("assets/{ns}/{p}");
-            if has(&candidate) { Some(candidate) } else { None }
+            if has(&candidate) {
+                Some(candidate)
+            } else {
+                None
+            }
         } else {
             None
         };
@@ -246,6 +294,19 @@ fn jar_has_config(archive: &ZipArchive, config: &str) -> bool {
     archive.contains(&format!("assets/{ns}/{path}"))
 }
 
+/// Fabric 版本比较：能解析成扩展 SemVer 就按 SemVer（忽略 build metadata），否则按字符串字典序。
+fn version_order(a: &str, b: &str) -> std::cmp::Ordering {
+    let norm = |v: &str| v.trim().trim_start_matches(['v', 'V']).to_string();
+    let (na, nb) = (norm(a), norm(b));
+    match (
+        crate::version::Version::parse(&na),
+        crate::version::Version::parse(&nb),
+    ) {
+        (Ok(va), Ok(vb)) => va.cmp(&vb),
+        _ => na.cmp(&nb),
+    }
+}
+
 impl FabricEnvironment {
     /// 扫描 `root`：
     /// - `root` 是 jar 文件 → 加载这一个 jar；
@@ -295,6 +356,7 @@ impl FabricEnvironment {
             }
         }
         env.mods.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+        env.dedupe_duplicate_ids();
         Ok(env)
     }
 
@@ -317,6 +379,12 @@ impl FabricEnvironment {
                 return;
             }
         };
+        if !schema_version_is_first(&text) {
+            self.warnings.push(format!(
+                "{}: schemaVersion should be the first entry of {FABRIC_MOD_JSON} (official spec)",
+                manifest.id
+            ));
+        }
         let mut all = Vec::new();
         if let Err(e) = collect_dir_files(dir, dir, &mut all) {
             self.errors
@@ -405,7 +473,8 @@ impl FabricEnvironment {
         for w in &checks.warnings {
             self.warnings.push(format!("{}: {w}", manifest.id));
         }
-        let (payload, payload_warnings) = scan_payload(&all, |rel| fs::read_to_string(dir.join(rel)).ok());
+        let (payload, payload_warnings) =
+            scan_payload(&all, |rel| fs::read_to_string(dir.join(rel)).ok());
         for w in &payload_warnings {
             self.warnings.push(format!("{}: {w}", manifest.id));
         }
@@ -475,6 +544,12 @@ impl FabricEnvironment {
                 return;
             }
         };
+        if !schema_version_is_first(&text) {
+            self.warnings.push(format!(
+                "{}: schemaVersion should be the first entry of {FABRIC_MOD_JSON} (official spec)",
+                manifest.id
+            ));
+        }
 
         let mut recipes = Vec::new();
         let mut asset_files = Vec::new();
@@ -654,6 +729,68 @@ impl FabricEnvironment {
         Ok((metadata, manifest))
     }
 
+    /// 同一个模组 id 出现多个版本时（典型场景：mods 目录里的旧版 + 其它模组嵌套 jar 里的新版），
+    /// 按 Fabric 规则「同一 id 只加载一个版本」挑最好的一个：可解析 SemVer 时按 SemVer 比大小，
+    /// 解析不了按官方规则做字符串字典序比较；同版本时优先独立 jar/目录（非嵌套 jar）。
+    fn dedupe_duplicate_ids(&mut self) {
+        let mut by_id: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (i, m) in self.mods.iter().enumerate() {
+            by_id.entry(m.manifest.id.clone()).or_default().push(i);
+        }
+        let mut drop_idx: BTreeSet<usize> = BTreeSet::new();
+        for (id, idxs) in by_id {
+            if idxs.len() < 2 {
+                continue;
+            }
+            let mut best = idxs[0];
+            for &i in &idxs[1..] {
+                let ord = version_order(
+                    &self.mods[i].metadata.version,
+                    &self.mods[best].metadata.version,
+                );
+                let i_nested = matches!(self.mods[i].source, ModSource::NestedJar { .. });
+                let best_nested = matches!(self.mods[best].source, ModSource::NestedJar { .. });
+                let better = match ord {
+                    std::cmp::Ordering::Greater => true,
+                    std::cmp::Ordering::Equal => !i_nested && best_nested,
+                    std::cmp::Ordering::Less => false,
+                };
+                if better {
+                    best = i;
+                }
+            }
+            let listed: Vec<String> = idxs
+                .iter()
+                .map(|&i| {
+                    format!(
+                        "{} @ {}",
+                        self.mods[i].metadata.version,
+                        self.mods[i].source.describe()
+                    )
+                })
+                .collect();
+            self.warnings.push(format!(
+                "mod '{id}': multiple versions found [{}]; selected {} @ {}",
+                listed.join(", "),
+                self.mods[best].metadata.version,
+                self.mods[best].source.describe()
+            ));
+            for &i in &idxs {
+                if i != best {
+                    drop_idx.insert(i);
+                }
+            }
+        }
+        if !drop_idx.is_empty() {
+            let mut i = 0usize;
+            self.mods.retain(|_| {
+                let keep = !drop_idx.contains(&i);
+                i += 1;
+                keep
+            });
+        }
+    }
+
     /// 某一侧可见的模组（对应 Fabric `environment`）。
     pub fn mods_for_side(&self, side: Side) -> Vec<&FabricMod> {
         self.mods
@@ -680,6 +817,17 @@ impl FabricEnvironment {
         side: Side,
         plan: &mut RegistryPlan,
     ) -> Result<DataRegisterReport, RegistryError> {
+        let ctx = ConditionContext::for_env(self, side);
+        self.register_data_only_with_context(side, plan, &ctx)
+    }
+
+    /// 同 `register_data_only`，但用调用方给的资源条件上下文（可自定义功能开关 / 已注册 id）。
+    pub fn register_data_only_with_context(
+        &self,
+        side: Side,
+        plan: &mut RegistryPlan,
+        ctx: &ConditionContext,
+    ) -> Result<DataRegisterReport, RegistryError> {
         let mut report = DataRegisterReport::default();
         for m in self.mods_for_side(side) {
             if !m.is_data_only() {
@@ -687,6 +835,17 @@ impl FabricEnvironment {
                 continue;
             }
             for r in &m.recipes {
+                // Fabric API 资源条件（fabric:load_conditions）：不满足的配方不加载
+                let outcome = super::conditions::evaluate_resource_conditions(&r.json, ctx);
+                if !outcome.passes {
+                    report.skipped_conditions.push((
+                        r.path.clone(),
+                        outcome
+                            .reason
+                            .unwrap_or_else(|| "load conditions failed".to_string()),
+                    ));
+                    continue;
+                }
                 plan.add_recipe(&r.owner, &r.path, &r.json)?;
                 report.recipes += 1;
             }
@@ -718,6 +877,8 @@ pub struct DataRegisterReport {
     pub registered_mods: Vec<String>,
     pub skipped_jvm: Vec<String>,
     pub recipes: usize,
+    /// 因 `fabric:load_conditions` 不满足而跳过的配方：`(配方路径, 原因)`。
+    pub skipped_conditions: Vec<(String, String)>,
 }
 
 fn entry_count_ok(entry: &str) -> bool {

@@ -1,4 +1,4 @@
-//! `fabric.mod.json`（schemaVersion 1 / 2）解析与转换：
+//! `fabric.mod.json`（schemaVersion 1，按官方规范）解析与转换：
 //! 把 Fabric 清单转成加载器内部 `Manifest`，使 Fabric 模组能走同一套依赖图 / 生命周期 / 注册表。
 
 use super::predicate::VersionPredicate;
@@ -295,7 +295,10 @@ impl Default for FabricBuiltins {
             fabricloader: DEFAULT_FABRICLOADER_VERSION.to_string(),
             java: DEFAULT_JAVA_VERSION.to_string(),
             fabric_api: Some(DEFAULT_FABRIC_API_VERSION.to_string()),
-            fabric_api_modules: DEFAULT_FABRIC_API_MODULES.iter().map(|s| s.to_string()).collect(),
+            fabric_api_modules: DEFAULT_FABRIC_API_MODULES
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
             fabric_api_module_version: DEFAULT_FABRIC_API_MODULE_VERSION.to_string(),
         }
     }
@@ -309,7 +312,10 @@ impl FabricBuiltins {
             "fabricloader" => Some(&self.fabricloader),
             "java" => Some(&self.java),
             "fabric-api" => self.fabric_api.as_deref(),
-            other if self.fabric_api.is_some() && self.fabric_api_modules.iter().any(|m| m == other) => {
+            other
+                if self.fabric_api.is_some()
+                    && self.fabric_api_modules.iter().any(|m| m == other) =>
+            {
                 Some(self.fabric_api_module_version.as_str())
             }
             _ => None,
@@ -352,7 +358,8 @@ pub struct FabricModJson {
     pub conflicts: BTreeMap<String, VersionSpec>,
     #[serde(default)]
     pub provides: Vec<String>,
-    #[serde(default)]
+    /// `jars`：规范里是对象数组 `[{"file": "..."}]`，早期模组也写过字符串数组，两种都接受。
+    #[serde(default, deserialize_with = "deserialize_jars")]
     pub jars: Vec<String>,
     #[serde(default)]
     pub mixins: Option<MixinList>,
@@ -363,11 +370,51 @@ pub struct FabricModJson {
     #[serde(default)]
     pub authors: Vec<Author>,
     #[serde(default)]
+    pub contributors: Vec<Author>,
+    #[serde(default)]
     pub contact: BTreeMap<String, Value>,
     #[serde(default)]
     pub icon: Option<Value>,
+    /// `languageAdapters`：自定义语言适配器名 → 实现类。
+    #[serde(default)]
+    pub language_adapters: BTreeMap<String, String>,
     #[serde(default)]
     pub custom: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum JarEntry {
+    File(String),
+    Object { file: String },
+}
+
+fn deserialize_jars<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let entries = Vec::<JarEntry>::deserialize(deserializer)?;
+    Ok(entries
+        .into_iter()
+        .map(|e| match e {
+            JarEntry::File(f) => f,
+            JarEntry::Object { file } => file,
+        })
+        .collect())
+}
+
+/// 官方规范：`schemaVersion` 必须是 JSON 对象的第一个字段（值必须为 1）。
+/// 解析器本身按规范接受任意字段顺序，这里用来在扫描时对“不是第一个字段”给出 warning。
+pub fn schema_version_is_first(text: &str) -> bool {
+    let rest = text.trim_start();
+    let Some(rest) = rest.strip_prefix('{') else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let Some(rest) = rest.strip_prefix('"') else {
+        return false;
+    };
+    rest.starts_with("schemaVersion\"")
 }
 
 fn default_schema_version() -> u32 {
@@ -420,7 +467,8 @@ impl FabricModJson {
     }
 
     pub fn validate(&self) -> Result<(), FabricMetaError> {
-        if !(0..=2).contains(&self.schema_version) {
+        // 官方规范：schemaVersion 的值必须始终为 1
+        if self.schema_version != 1 {
             return Err(FabricMetaError::UnsupportedSchema(self.schema_version));
         }
         validate_mod_id(&self.id).map_err(FabricMetaError::InvalidId)?;
@@ -495,6 +543,19 @@ impl FabricModJson {
             .collect()
     }
 
+    /// 贡献者名字列表（`contributors`）。
+    pub fn contributor_names(&self) -> Vec<String> {
+        self.contributors
+            .iter()
+            .map(|a| a.name().to_string())
+            .collect()
+    }
+
+    /// 语言适配器类映射（`kotlin` → 实现类），不含默认适配器。
+    pub fn language_adapters(&self) -> &BTreeMap<String, String> {
+        &self.language_adapters
+    }
+
     pub fn author_names(&self) -> Vec<String> {
         self.authors.iter().map(|a| a.name().to_string()).collect()
     }
@@ -503,7 +564,7 @@ impl FabricModJson {
     ///
     /// - 内置依赖（`minecraft` / `fabricloader` / `java` / `fabric-api`）在这里按 `builtins` 校验并消解；
     /// - 其余依赖的 Fabric 谓词被展开为 `VersionReq` 形式（带通配符/`~`/`^` 也支持）；
-    /// - `breaks` 与旧字段 `conflicts` 合并进 `Manifest.breaks`。
+    /// - `breaks` 进 `Manifest.breaks`（装了报错），`conflicts` 进 `Manifest.conflicts`（装了仅 warning）。
     pub fn to_manifest(&self, builtins: &FabricBuiltins) -> Result<Manifest, FabricMetaError> {
         let mut depends = BTreeMap::new();
         for (dep, spec) in &self.depends {
@@ -546,7 +607,7 @@ impl FabricModJson {
         }
 
         let mut breaks = BTreeMap::new();
-        for (dep, spec) in self.breaks.iter().chain(self.conflicts.iter()) {
+        for (dep, spec) in &self.breaks {
             let pred = spec
                 .predicate()
                 .map_err(|e| FabricMetaError::InvalidPredicate {
@@ -567,6 +628,23 @@ impl FabricModJson {
             }
             validate_mod_id(dep).map_err(|_| FabricMetaError::InvalidId(dep.clone()))?;
             breaks.insert(dep.clone(), pred.normalize());
+        }
+
+        // `conflicts`：装了只给 warning，不阻止加载（官方文档：logs a warning）
+        let mut conflicts = BTreeMap::new();
+        for (dep, spec) in &self.conflicts {
+            let pred = spec
+                .predicate()
+                .map_err(|e| FabricMetaError::InvalidPredicate {
+                    dep: dep.clone(),
+                    requirement: spec.values().join(" || "),
+                    error: e.0,
+                })?;
+            if builtins.version_of(dep).is_some() {
+                continue;
+            }
+            validate_mod_id(dep).map_err(|_| FabricMetaError::InvalidId(dep.clone()))?;
+            conflicts.insert(dep.clone(), pred.normalize());
         }
 
         let entrypoints = Entrypoints {
@@ -605,6 +683,7 @@ impl FabricModJson {
             recommends,
             provides: self.provides.clone(),
             breaks,
+            conflicts,
             mixins: self.mixin_configs(),
             load_after: Vec::new(),
             load_before: Vec::new(),

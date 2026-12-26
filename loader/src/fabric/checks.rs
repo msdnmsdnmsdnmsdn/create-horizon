@@ -22,7 +22,10 @@ pub fn entrypoint_class_path(value: &str) -> Option<String> {
         return None;
     }
     let path = class.replace('.', "/");
-    if path.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..") {
+    if path
+        .split('/')
+        .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+    {
         return None;
     }
     Some(format!("{path}.class"))
@@ -79,7 +82,11 @@ impl MixinConfigInfo {
     }
     /// 全部 mixin 类名（带 package 前缀）。
     pub fn full_class_names(&self) -> Vec<String> {
-        let prefix = self.package.as_deref().map(|p| format!("{p}.")).unwrap_or_default();
+        let prefix = self
+            .package
+            .as_deref()
+            .map(|p| format!("{p}."))
+            .unwrap_or_default();
         let mut out = Vec::new();
         for rel in self.mixins.iter().chain(&self.client).chain(&self.server) {
             out.push(format!("{prefix}{rel}"));
@@ -96,11 +103,7 @@ fn string_list(v: &Value, field: &str, config: &str) -> Result<Vec<String>, Stri
             for (i, item) in items.iter().enumerate() {
                 match item.as_str() {
                     Some(s) => out.push(s.to_string()),
-                    None => {
-                        return Err(format!(
-                            "{config}: \"{field}\"[{i}] is not a string"
-                        ))
-                    }
+                    None => return Err(format!("{config}: \"{field}\"[{i}] is not a string")),
                 }
             }
             Ok(out)
@@ -135,10 +138,7 @@ pub fn parse_mixin_config(config_name: &str, text: &str) -> Result<MixinConfigIn
     let client = string_list(&v, "client", config_name)?;
     let server = string_list(&v, "server", config_name)?;
     let injectors = match v.get("injectors") {
-        Some(Value::Object(map)) => map
-            .values()
-            .filter(|x| x.is_number())
-            .count(),
+        Some(Value::Object(map)) => map.values().filter(|x| x.is_number()).count(),
         Some(Value::Null) | None => 0,
         Some(_) => return Err(format!("{config_name}: \"injectors\" must be an object")),
     };
@@ -159,95 +159,248 @@ pub fn parse_mixin_config(config_name: &str, text: &str) -> Result<MixinConfigIn
 }
 
 // ---------------------------------------------------------------------------
-// Access Widener
+// Access Widener / Class Tweaker
 // ---------------------------------------------------------------------------
 
+/// 解析后的 access widener / class tweaker 文件（Fabric Loader 0.18 起统一叫 class tweaker，
+/// 字段名仍沿用 `accessWidener`，旧文件的 `accessWidener` 头继续支持）。
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct AccessWidenerInfo {
-    /// `v1` / `v2`。
+    /// 头部关键字：`classTweaker` 或旧版 `accessWidener`。
+    pub header: String,
+    /// `v1` / `v2`（`extend-enum` 需要 v2）。
     pub version: String,
     /// `named` / `official` / `intermediary`。
     pub namespace: String,
     pub classes: usize,
     pub methods: usize,
     pub fields: usize,
+    /// `inject-interface` 条目数。
+    pub interfaces: usize,
+    /// `extend-enum` 条目数。
+    pub enum_constants: usize,
+    /// 带 `transitive-` 前缀的条目数。
+    pub transitive: usize,
 }
 
 impl AccessWidenerInfo {
     pub fn total(&self) -> usize {
-        self.classes + self.methods + self.fields
+        self.classes + self.methods + self.fields + self.interfaces + self.enum_constants
     }
 }
 
-/// 解析 accessWidener 文件（`accessWidener v2 named` 头 + 若干 `accessible class ...` 行）。
+fn valid_internal_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.contains('.')
+        && !name.contains(' ')
+        && !name.contains('<')
+        && !name.contains('>')
+}
+
+fn valid_descriptor(desc: &str) -> bool {
+    match desc.as_bytes().first() {
+        Some(b'(') => desc.ends_with(')') || desc.contains(')'),
+        Some(b'L') | Some(b'[') => desc.len() > 2 || desc == "L;" || desc.starts_with("["),
+        Some(c) => matches!(c, b'Z' | b'B' | b'C' | b'S' | b'I' | b'J' | b'F' | b'D'),
+        None => false,
+    }
+}
+
+/// 解析 access widener / class tweaker 文件：
+/// - 头部：`classTweaker v1|v2 <named|official|intermediary>` 或旧版 `accessWidener v1|v2 ...`；
+/// - 支持 `#` 注释（整行或行尾）与任意空白分隔；
+/// - 指令：`[transitive-]accessible|extendable|mutable`（`class` / `method` / `field` 目标，
+///   字段与方法的最后一段是字节码描述符）、`[transitive-]inject-interface <class> <interface>`、
+///   `[transitive-]extend-enum <class> <CONSTANT>`（仅 v2 头）；
+/// - 指令与目标组合按官方文档校验：`extendable` 只能用于 class/method，`mutable` 只能用于 field。
 pub fn parse_access_widener(text: &str) -> Result<AccessWidenerInfo, String> {
-    let mut header: Option<(String, String)> = None;
+    let mut header: Option<(String, String, String)> = None;
     let mut info = AccessWidenerInfo::default();
     for (idx, raw) in text.lines().enumerate() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
+        let line_no = idx + 1;
+        // 行尾注释允许（例如 `extend-enum Foo BAR # why`）
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
             continue;
         }
-        let line_no = idx + 1;
         let parts: Vec<&str> = line.split_whitespace().collect();
         if header.is_none() {
-            if parts.len() != 3 || parts[0] != "accessWidener" {
+            if parts.len() != 3 || !matches!(parts[0], "accessWidener" | "classTweaker") {
                 return Err(format!(
-                    "line {line_no}: expected header 'accessWidener <v1|v2> <named|official|intermediary>', got '{line}'"
+                    "line {line_no}: expected header 'classTweaker <v1|v2> <named|official|intermediary>' (or legacy 'accessWidener ...'), got '{line}'"
                 ));
             }
-            match parts[1] {
-                "v1" | "v2" => {}
-                other => return Err(format!("line {line_no}: unsupported accessWidener version '{other}'")),
+            if !matches!(parts[1], "v1" | "v2") {
+                return Err(format!(
+                    "line {line_no}: unsupported class tweaker version '{}' (expected v1 or v2)",
+                    parts[1]
+                ));
             }
-            match parts[2] {
-                "named" | "official" | "intermediary" => {}
-                other => return Err(format!("line {line_no}: unknown namespace '{other}'")),
+            if !matches!(parts[2], "named" | "official" | "intermediary") {
+                return Err(format!("line {line_no}: unknown namespace '{}'", parts[2]));
             }
-            header = Some((parts[1].to_string(), parts[2].to_string()));
+            info.header = parts[0].to_string();
             info.version = parts[1].to_string();
             info.namespace = parts[2].to_string();
+            header = Some((
+                parts[0].to_string(),
+                parts[1].to_string(),
+                parts[2].to_string(),
+            ));
             continue;
         }
-        let access = parts[0];
-        if !matches!(access, "accessible" | "extendable" | "mutable") {
-            return Err(format!(
-                "line {line_no}: unknown access type '{access}' (expected accessible/extendable/mutable)"
-            ));
+        let (_, version, _) = header.as_ref().unwrap();
+        let (transitive, directive) = match parts[0].strip_prefix("transitive-") {
+            Some(rest) => (true, rest),
+            None => (false, parts[0]),
+        };
+        if transitive {
+            if !matches!(
+                directive,
+                "accessible" | "extendable" | "mutable" | "inject-interface" | "extend-enum"
+            ) {
+                return Err(format!(
+                    "line {line_no}: unknown transitive directive '{}'",
+                    parts[0]
+                ));
+            }
+            info.transitive += 1;
         }
-        let kind = parts.get(1).copied().unwrap_or("");
-        match kind {
-            "class" => {
+        match directive {
+            "accessible" | "extendable" | "mutable" => {
+                let kind = parts.get(1).copied().unwrap_or("");
+                let count_class = 3usize;
+                let count_member = 5usize;
+                match kind {
+                    "class" => {
+                        if directive == "mutable" {
+                            return Err(format!(
+                                "line {line_no}: 'mutable' only targets fields (class '{}' is not a field)",
+                                parts.get(2).copied().unwrap_or("?")
+                            ));
+                        }
+                        if parts.len() != count_class {
+                            return Err(format!(
+                                "line {line_no}: class target needs '<access> class <className>'"
+                            ));
+                        }
+                        if !valid_internal_name(parts[2]) {
+                            return Err(format!(
+                                "line {line_no}: invalid class internal name '{}' (use a/b/Class, not dots)",
+                                parts[2]
+                            ));
+                        }
+                        info.classes += 1;
+                    }
+                    "method" => {
+                        if directive == "mutable" {
+                            return Err(format!(
+                                "line {line_no}: 'mutable' only targets fields, not methods"
+                            ));
+                        }
+                        if parts.len() != count_member {
+                            return Err(format!(
+                                "line {line_no}: method target needs '<access> method <class> <name> <desc>'"
+                            ));
+                        }
+                        if !valid_internal_name(parts[2]) {
+                            return Err(format!("line {line_no}: invalid class internal name '{}'", parts[2]));
+                        }
+                        if !parts[4].starts_with('(') {
+                            return Err(format!(
+                                "line {line_no}: method descriptor '{}' must start with '('",
+                                parts[4]
+                            ));
+                        }
+                        info.methods += 1;
+                    }
+                    "field" => {
+                        if directive == "extendable" {
+                            return Err(format!(
+                                "line {line_no}: 'extendable' only targets classes and methods, not fields"
+                            ));
+                        }
+                        if parts.len() != count_member {
+                            return Err(format!(
+                                "line {line_no}: field target needs '<access> field <class> <name> <desc>'"
+                            ));
+                        }
+                        if !valid_internal_name(parts[2]) {
+                            return Err(format!("line {line_no}: invalid class internal name '{}'", parts[2]));
+                        }
+                        if !valid_descriptor(parts[4]) {
+                            return Err(format!(
+                                "line {line_no}: invalid field descriptor '{}'",
+                                parts[4]
+                            ));
+                        }
+                        info.fields += 1;
+                    }
+                    other => {
+                        return Err(format!(
+                            "line {line_no}: unknown target kind '{other}' (expected class/method/field)"
+                        ))
+                    }
+                }
+            }
+            "inject-interface" => {
                 if parts.len() != 3 {
-                    return Err(format!("line {line_no}: class target needs '<access> class <class>'"));
-                }
-                info.classes += 1;
-            }
-            "method" => {
-                if parts.len() != 5 {
                     return Err(format!(
-                        "line {line_no}: method target needs '<access> method <class> <name> <desc>'"
+                        "line {line_no}: inject-interface needs 'inject-interface <targetClass> <interface>'"
                     ));
                 }
-                info.methods += 1;
-            }
-            "field" => {
-                if parts.len() != 4 {
+                if !valid_internal_name(parts[1]) {
                     return Err(format!(
-                        "line {line_no}: field target needs '<access> field <class> <name>'"
+                        "line {line_no}: invalid class internal name '{}'",
+                        parts[1]
                     ));
                 }
-                info.fields += 1;
+                let iface = parts[2].split('<').next().unwrap_or("");
+                if !valid_internal_name(iface) {
+                    return Err(format!(
+                        "line {line_no}: invalid interface name '{}'",
+                        parts[2]
+                    ));
+                }
+                info.interfaces += 1;
+            }
+            "extend-enum" => {
+                if version != "v2" {
+                    return Err(format!(
+                        "line {line_no}: 'extend-enum' requires class tweaker header v2 (got {version})"
+                    ));
+                }
+                if parts.len() != 3 {
+                    return Err(format!(
+                        "line {line_no}: extend-enum needs 'extend-enum <targetEnumClass> <ENUM_CONSTANT>'"
+                    ));
+                }
+                if !valid_internal_name(parts[1]) {
+                    return Err(format!(
+                        "line {line_no}: invalid class internal name '{}'",
+                        parts[1]
+                    ));
+                }
+                if !parts[2]
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                {
+                    return Err(format!(
+                        "line {line_no}: enum constant '{}' must be UPPER_SNAKE_CASE",
+                        parts[2]
+                    ));
+                }
+                info.enum_constants += 1;
             }
             other => {
                 return Err(format!(
-                    "line {line_no}: unknown target kind '{other}' (expected class/method/field)"
+                    "line {line_no}: unknown class tweaker directive '{other}'"
                 ))
             }
         }
     }
     if header.is_none() {
-        return Err("empty accessWidener file (missing header)".to_string());
+        return Err("empty class tweaker / accessWidener file (missing header)".to_string());
     }
     Ok(info)
 }
@@ -311,14 +464,46 @@ mod tests {
         let text = "accessWidener v2 named\n\
                     accessible class net/minecraft/foo/Bar\n\
                     accessible method net/minecraft/foo/Bar baz (I)V\n\
-                    extendable field net/minecraft/foo/Bar qux\n\
+                    extendable field net/minecraft/foo/Bar qux I\n\
                     # comment\n\n\
                     mutable method net/minecraft/foo/Bar qux ()V\n";
-        let info = parse_access_widener(text).unwrap();
+        // extendable field / mutable method are invalid per docs
+        assert!(parse_access_widener(text).is_err());
+
+        let ok = "accessWidener v2 named\n\
+                  accessible class net/minecraft/foo/Bar\n\
+                  accessible method net/minecraft/foo/Bar baz (I)V # inline comment\n\
+                  mutable field net/minecraft/foo/Bar qux I\n";
+        let info = parse_access_widener(ok).unwrap();
+        assert_eq!(info.header, "accessWidener");
         assert_eq!(info.version, "v2");
         assert_eq!(info.namespace, "named");
-        assert_eq!((info.classes, info.methods, info.fields), (1, 2, 1));
-        assert_eq!(info.total(), 4);
+        assert_eq!((info.classes, info.methods, info.fields), (1, 1, 1));
+        assert_eq!(info.total(), 3);
+    }
+
+    #[test]
+    fn class_tweaker_v2_parses_transitive_interface_and_enum_entries() {
+        let text = "classTweaker  v2  official\n\
+                    transitive-accessible class net/minecraft/World\n\
+                    extendable method net/minecraft/World tick ()V\n\
+                    transitive-inject-interface net/minecraft/World com/example/MyIface\n\
+                    inject-interface net/minecraft/Block java/util/function/Supplier<Ljava/lang/String;>\n\
+                    transitive-extend-enum net/minecraft/RecipeBookType EXAMPLE_MOD_TEST # why not\n";
+        let info = parse_access_widener(text).unwrap();
+        assert_eq!(info.header, "classTweaker");
+        assert_eq!(info.version, "v2");
+        assert_eq!(info.namespace, "official");
+        assert_eq!(info.classes, 1);
+        assert_eq!(info.methods, 1);
+        assert_eq!(info.interfaces, 2);
+        assert_eq!(info.enum_constants, 1);
+        assert_eq!(info.transitive, 3);
+        assert_eq!(info.total(), 5);
+
+        // extend-enum 需要 v2 头
+        let v1_enum = "classTweaker v1 official\nextend-enum net/minecraft/Foo BAR\n";
+        assert!(parse_access_widener(v1_enum).unwrap_err().contains("v2"));
     }
 
     #[test]
@@ -329,5 +514,8 @@ mod tests {
         assert!(parse_access_widener("accessWidener v2 named\nweird class a/B").is_err());
         assert!(parse_access_widener("accessWidener v2 named\naccessible method a/B c").is_err());
         assert!(parse_access_widener("accessWidener v2 named\naccessible field a/B").is_err());
+        assert!(parse_access_widener("accessWidener v2 named\naccessible field a/B x").is_err());
+        assert!(parse_access_widener("accessWidener v2 named\naccessible class a.B").is_err());
+        assert!(parse_access_widener("classTweaker v2 named\ninject-interface a/B").is_err());
     }
 }

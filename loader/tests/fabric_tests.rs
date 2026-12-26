@@ -548,7 +548,7 @@ fn mixin_configs_and_access_widener_are_parsed() {
             ("mixmod.broken.mixins.json", "{ not json"),
             (
                 "mixmod.accesswidener",
-                "accessWidener v2 named\naccessible class a/B\nmutable method a/B run ()V\n",
+                "classTweaker v2 named\naccessible class a/B\nmutable field a/B f I\ntransitive-inject-interface a/C a/Iface\n",
             ),
         ],
     );
@@ -566,9 +566,21 @@ fn mixin_configs_and_access_widener_are_parsed() {
         .warnings
         .iter()
         .any(|w| w.contains("mixmod.broken.mixins.json") && w.contains("invalid mixin config")));
-    let aw = m.access_widener_info.as_ref().expect("accessWidener parsed");
-    assert_eq!((aw.version.as_str(), aw.namespace.as_str()), ("v2", "named"));
-    assert_eq!((aw.classes, aw.methods, aw.fields), (1, 1, 0));
+    let aw = m
+        .access_widener_info
+        .as_ref()
+        .expect("accessWidener parsed");
+    assert_eq!(
+        (
+            aw.header.as_str(),
+            aw.version.as_str(),
+            aw.namespace.as_str()
+        ),
+        ("classTweaker", "v2", "named")
+    );
+    assert_eq!((aw.classes, aw.methods, aw.fields), (1, 0, 1));
+    assert_eq!(aw.interfaces, 1);
+    assert_eq!(aw.transitive, 1);
     assert!(m.missing_entrypoints.is_empty());
 }
 
@@ -607,7 +619,9 @@ fn run_fabric_initializes_data_mods_and_skips_jvm_mods() {
         let seen = seen.clone();
         bus.on(phase.event_name(), 0, move |payload| {
             let ev = payload.downcast_ref::<PhaseEvent>().unwrap();
-            seen.lock().unwrap().push(format!("{}@{}", ev.mod_id, phase.event_name()));
+            seen.lock()
+                .unwrap()
+                .push(format!("{}@{}", ev.mod_id, phase.event_name()));
         });
     }
     let mut host = RecordingHost::default();
@@ -616,7 +630,10 @@ fn run_fabric_initializes_data_mods_and_skips_jvm_mods() {
     // 拓扑序：base_data 先于 child_data
     let pos = |id: &str| report.order.iter().position(|x| x == id).unwrap();
     assert!(pos("base_data") < pos("child_data"));
-    assert_eq!(report.loaded_data_only, vec!["base_data".to_string(), "child_data".to_string()]);
+    assert_eq!(
+        report.loaded_data_only,
+        vec!["base_data".to_string(), "child_data".to_string()]
+    );
     assert_eq!(report.skipped_jvm, vec!["code_mod".to_string()]);
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(report.recipes_registered, 2);
@@ -639,10 +656,17 @@ fn run_fabric_initializes_data_mods_and_skips_jvm_mods() {
         .args(["fabric", root.to_str().unwrap(), "--run"])
         .output()
         .unwrap();
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("fabric runtime:"), "{stdout}");
-    assert!(stdout.contains("native/data-only initialized: 2"), "{stdout}");
+    assert!(
+        stdout.contains("native/data-only initialized: 2"),
+        "{stdout}"
+    );
     assert!(stdout.contains("skipped (requires JVM): 1"), "{stdout}");
     assert!(stdout.contains("recipes registered: 2"), "{stdout}");
 }
@@ -657,13 +681,31 @@ fn payload_scan_classifies_lang_tags_and_merges_tags_across_mods() {
         "mod_a",
         r#"{"schemaVersion":1,"id":"mod_a","version":"1.0.0","environment":"*"}"#,
         &[
-            ("data/minecraft/tags/block/mineable/pickaxe.json", r#"{"replace":false,"values":["mod_a:oak"]}"#),
-            ("data/minecraft/tags/item/gems.json", r#"{"values":["mod_a:ruby",{"id":"mod_a:jade","required":false}]}"#),
-            ("data/mod_a/loot_table/chests/a.json", r#"{"type":"minecraft:chest"}"#),
+            (
+                "data/minecraft/tags/block/mineable/pickaxe.json",
+                r#"{"replace":false,"values":["mod_a:oak"]}"#,
+            ),
+            (
+                "data/minecraft/tags/item/gems.json",
+                r#"{"values":["mod_a:ruby",{"id":"mod_a:jade","required":false}]}"#,
+            ),
+            (
+                "data/mod_a/loot_table/chests/a.json",
+                r#"{"type":"minecraft:chest"}"#,
+            ),
             ("data/mod_a/advancement/start.json", r#"{"display":{}}"#),
-            ("assets/mod_a/lang/en_us.json", r#"{"block.mod_a.oak":"Oak","item.mod_a.ruby":"Ruby"}"#),
-            ("assets/mod_a/lang/zh_cn.json", r#"{"block.mod_a.oak":"橡木"}"#),
-            ("assets/mod_a/models/item/ruby.json", r#"{"parent":"minecraft:item/generated"}"#),
+            (
+                "assets/mod_a/lang/en_us.json",
+                r#"{"block.mod_a.oak":"Oak","item.mod_a.ruby":"Ruby"}"#,
+            ),
+            (
+                "assets/mod_a/lang/zh_cn.json",
+                r#"{"block.mod_a.oak":"橡木"}"#,
+            ),
+            (
+                "assets/mod_a/models/item/ruby.json",
+                r#"{"parent":"minecraft:item/generated"}"#,
+            ),
         ],
     );
     write_mod_dir(
@@ -672,9 +714,15 @@ fn payload_scan_classifies_lang_tags_and_merges_tags_across_mods() {
         r#"{"schemaVersion":1,"id":"mod_b","version":"1.0.0","environment":"*","depends":{"mod_a":"*"}}"#,
         &[
             // replace=true 清掉前面模组对该标签的条目
-            ("data/minecraft/tags/block/mineable/pickaxe.json", r#"{"replace":true,"values":["mod_b:stone"]}"#),
+            (
+                "data/minecraft/tags/block/mineable/pickaxe.json",
+                r#"{"replace":true,"values":["mod_b:stone"]}"#,
+            ),
             // 默认追加：合并 mod_a 的 ruby/jade
-            ("data/minecraft/tags/item/gems.json", r#"{"values":["mod_b:diamond"]}"#),
+            (
+                "data/minecraft/tags/item/gems.json",
+                r#"{"values":["mod_b:diamond"]}"#,
+            ),
             // 坏 JSON：记 warning 但不影响发现
             ("data/mod_b/loot_table/chests/broken.json", "{ not json"),
         ],
@@ -696,19 +744,28 @@ fn payload_scan_classifies_lang_tags_and_merges_tags_across_mods() {
 
     assert_eq!(b.payload.tags.len(), 2);
     assert_eq!(b.payload.invalid_json.len(), 1);
-    assert!(env
-        .warnings
-        .iter()
-        .any(|w| w.contains("mod_b") && w.contains("loot_table/chests/broken.json") && w.contains("invalid JSON")));
+    assert!(env.warnings.iter().any(|w| w.contains("mod_b")
+        && w.contains("loot_table/chests/broken.json")
+        && w.contains("invalid JSON")));
 
     // 标签按加载顺序合并：mod_a 先、mod_b 后
     let idx = TagIndex::merge(&env, Side::Client).unwrap();
     let pick = idx.tags.get("minecraft:mineable/pickaxe").unwrap();
     assert_eq!(pick.entries, vec!["mod_b:stone".to_string()]);
     assert_eq!(pick.replaced_by, vec!["mod_b".to_string()]);
-    assert_eq!(pick.contributors, vec!["mod_a".to_string(), "mod_b".to_string()]);
+    assert_eq!(
+        pick.contributors,
+        vec!["mod_a".to_string(), "mod_b".to_string()]
+    );
     let gems = idx.tags.get("minecraft:gems").unwrap();
-    assert_eq!(gems.entries, vec!["mod_a:ruby".to_string(), "mod_a:jade".to_string(), "mod_b:diamond".to_string()]);
+    assert_eq!(
+        gems.entries,
+        vec![
+            "mod_a:ruby".to_string(),
+            "mod_a:jade".to_string(),
+            "mod_b:diamond".to_string()
+        ]
+    );
     assert!(gems.replaced_by.is_empty());
 
     // CLI 输出包含 payload 与标签索引摘要
@@ -716,9 +773,414 @@ fn payload_scan_classifies_lang_tags_and_merges_tags_across_mods() {
         .args(["fabric", root.to_str().unwrap(), "--side", "client"])
         .output()
         .unwrap();
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("payload: data["), "{stdout}");
     assert!(stdout.contains("tags: 2 tag(s)"), "{stdout}");
     assert!(stdout.contains("#minecraft:mineable/pickaxe"), "{stdout}");
+}
+
+// ---------------------------------------------------------------------------
+// 按 FabricMC 官方文档（fabricmc-docs）对齐的行为
+// ---------------------------------------------------------------------------
+
+#[test]
+fn mod_json_spec_alignment() {
+    use horizon_loader::graph::GraphError;
+    use horizon_loader::manifest::Side;
+
+    let root = tmpdir("spec");
+
+    // 1) jars 用规范里的对象写法 [{"file": "..."}]，嵌套 jar 正常加载
+    let nested = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"nestedlib","version":"0.3.0","environment":"*"}"#,
+        true,
+    )]);
+    let outer = build_zip(&[
+        (
+            "fabric.mod.json",
+            br#"{
+                "schemaVersion": 1,
+                "id": "specmod",
+                "version": "1.0.0",
+                "icon": "assets/specmod/icon.png",
+                "contributors": ["Helper", {"name": "Other"}],
+                "languageAdapters": {"kotlin": "com.example.KotlinAdapter"},
+                "depends": {"nestedlib": ">=0.3.0"},
+                "jars": [{"file": "META-INF/jars/nestedlib.jar"}]
+            }"#,
+            true,
+        ),
+        ("assets/specmod/icon.png", b"PNG", false),
+        ("META-INF/jars/nestedlib.jar", &nested, false),
+    ]);
+    let jar_path = root.join("specmod.jar");
+    fs::write(&jar_path, outer).unwrap();
+    let env = FabricEnvironment::discover(&jar_path, &FabricBuiltins::default()).unwrap();
+    assert!(env.errors.is_empty(), "{:?}", env.errors);
+    assert!(env.warnings.is_empty(), "{:?}", env.warnings);
+    assert_eq!(env.mods.len(), 2);
+    let spec = env
+        .mods
+        .iter()
+        .find(|m| m.manifest.id == "specmod")
+        .unwrap();
+    assert_eq!(
+        spec.manifest.depends.get("nestedlib").map(String::as_str),
+        Some(">=0.3.0")
+    );
+    let nested = env
+        .mods
+        .iter()
+        .find(|m| m.manifest.id == "nestedlib")
+        .expect("nested jar mod loaded");
+    assert!(nested.source.describe().contains("nestedlib.jar"));
+    assert_eq!(
+        spec.metadata.contributor_names(),
+        vec!["Helper".to_string(), "Other".to_string()]
+    );
+    assert_eq!(
+        spec.metadata
+            .language_adapters()
+            .get("kotlin")
+            .map(String::as_str),
+        Some("com.example.KotlinAdapter")
+    );
+
+    // 2) icon 缺失 → warning
+    let noicon = root.join("noicon");
+    fs::create_dir_all(&noicon).unwrap();
+    fs::write(
+        noicon.join("fabric.mod.json"),
+        r#"{"schemaVersion":1,"id":"noicon","version":"1.0.0","icon":"assets/noicon/icon.png"}"#,
+    )
+    .unwrap();
+    let env_icon = FabricEnvironment::discover(&noicon, &FabricBuiltins::default()).unwrap();
+    assert!(
+        env_icon
+            .warnings
+            .iter()
+            .any(|w| w.contains("icon file not found")),
+        "{:?}",
+        env_icon.warnings
+    );
+
+    // 3) schemaVersion 不是第一个字段 → warning；值不是 1 → 错误
+    let notfirst = root.join("notfirst");
+    fs::create_dir_all(&notfirst).unwrap();
+    fs::write(
+        notfirst.join("fabric.mod.json"),
+        r#"{"id":"notfirst","schemaVersion":1,"version":"1.0.0"}"#,
+    )
+    .unwrap();
+    let env_nf = FabricEnvironment::discover(&notfirst, &FabricBuiltins::default()).unwrap();
+    assert!(env_nf.mods.len() == 1);
+    assert!(
+        env_nf
+            .warnings
+            .iter()
+            .any(|w| w.contains("schemaVersion should be the first entry")),
+        "{:?}",
+        env_nf.warnings
+    );
+
+    for (tag, schema) in [("v0", 0), ("v2", 2)] {
+        let dir = root.join(tag);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("fabric.mod.json"),
+            format!(r#"{{"schemaVersion":{schema},"id":"badschema","version":"1.0.0"}}"#),
+        )
+        .unwrap();
+        let env_bad = FabricEnvironment::discover(&dir, &FabricBuiltins::default()).unwrap();
+        assert_eq!(
+            env_bad.mods.len(),
+            0,
+            "schemaVersion {schema} should be rejected"
+        );
+        assert_eq!(env_bad.errors.len(), 1);
+    }
+
+    // 4) id 必须以字母开头
+    let badid = root.join("badid");
+    fs::create_dir_all(&badid).unwrap();
+    fs::write(
+        badid.join("fabric.mod.json"),
+        r#"{"schemaVersion":1,"id":"1bad","version":"1.0.0"}"#,
+    )
+    .unwrap();
+    let env_badid = FabricEnvironment::discover(&badid, &FabricBuiltins::default()).unwrap();
+    assert!(env_badid.mods.is_empty());
+    assert!(env_badid.errors.len() == 1);
+
+    // 5) conflicts 只是 warning，breaks 仍然报错
+    let croot = tmpdir("conflicts");
+    write_mod_dir(
+        &croot,
+        "moda",
+        r#"{"schemaVersion":1,"id":"moda","version":"1.0.0","environment":"*","conflicts":{"modb":"*"}}"#,
+        &[],
+    );
+    write_mod_dir(
+        &croot,
+        "modb",
+        r#"{"schemaVersion":1,"id":"modb","version":"1.0.0","environment":"*"}"#,
+        &[],
+    );
+    let env_c = FabricEnvironment::discover(croot.as_path(), &FabricBuiltins::default()).unwrap();
+    assert!(env_c.errors.is_empty(), "{:?}", env_c.errors);
+    let plan = env_c
+        .resolve_for_side(Side::Client)
+        .expect("conflicts must not fail resolve");
+    let a = env_c.mods.iter().find(|m| m.manifest.id == "moda").unwrap();
+    assert!(
+        a.manifest.conflicts.contains_key("modb"),
+        "conflicts={:?} breaks={:?}",
+        a.manifest.conflicts,
+        a.manifest.breaks
+    );
+    assert!(!a.manifest.breaks.contains_key("modb"));
+    assert!(
+        plan.warnings
+            .iter()
+            .any(|w| w.contains("conflicts with 'modb'")),
+        "warnings={:?}",
+        plan.warnings
+    );
+
+    let broot = tmpdir("breaks");
+    write_mod_dir(
+        &broot,
+        "moda",
+        r#"{"schemaVersion":1,"id":"moda","version":"1.0.0","environment":"*","breaks":{"modb":"*"}}"#,
+        &[],
+    );
+    write_mod_dir(
+        &broot,
+        "modb",
+        r#"{"schemaVersion":1,"id":"modb","version":"1.0.0","environment":"*"}"#,
+        &[],
+    );
+    let env_b = FabricEnvironment::discover(broot.as_path(), &FabricBuiltins::default()).unwrap();
+    let errs = env_b.resolve_for_side(Side::Client).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e, GraphError::BreakViolation { .. })),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn resource_conditions_filter_recipes() {
+    use horizon_loader::bridge::RecordingHost;
+    use horizon_loader::events::EventBus;
+    use horizon_loader::fabric::{run_fabric, ConditionContext};
+
+    let root = tmpdir("conditions");
+    write_mod_dir(
+        &root,
+        "condmod",
+        r#"{"schemaVersion":1,"id":"condmod","version":"1.0.0","environment":"*"}"#,
+        &[
+            // 无条件 → 加载
+            (
+                "data/condmod/recipe/plain.json",
+                r#"{"type":"minecraft:crafting_shapeless"}"#,
+            ),
+            // fabric:true → 加载
+            (
+                "data/condmod/recipe/always.json",
+                r#"{"fabric:load_conditions":[{"condition":"fabric:true"}],"type":"minecraft:crafting_shapeless"}"#,
+            ),
+            // fabric:false → 跳过
+            (
+                "data/condmod/recipe/never.json",
+                r#"{"fabric:load_conditions":[{"condition":"fabric:false"}],"type":"minecraft:crafting_shapeless"}"#,
+            ),
+            // 需要未安装的模组 → 跳过
+            (
+                "data/condmod/recipe/missing_mod.json",
+                r#"{"fabric:load_conditions":[{"condition":"fabric:all_mods_loaded","values":["condmod","not_installed"]}],"type":"minecraft:crafting_shapeless"}"#,
+            ),
+            // 依赖标签 populated（标签由本模组提供且非空）→ 加载
+            (
+                "data/condmod/recipe/tag_ok.json",
+                r#"{"fabric:load_conditions":[{"condition":"fabric:tags_populated","registry":"minecraft:item","values":["condmod:gems"]}],"type":"minecraft:crafting_shapeless"}"#,
+            ),
+            // 未知自定义条件 → 跳过（并 warning）
+            (
+                "data/condmod/recipe/custom.json",
+                r#"{"fabric:load_conditions":[{"condition":"condmod:april_fools"}],"type":"minecraft:crafting_shapeless"}"#,
+            ),
+        ],
+    );
+    write_mod_dir(
+        &root,
+        "tagmod",
+        r#"{"schemaVersion":1,"id":"tagmod","version":"1.0.0","environment":"*"}"#,
+        &[(
+            "data/condmod/tags/item/gems.json",
+            r#"{"values":["minecraft:diamond"]}"#,
+        )],
+    );
+
+    let env = FabricEnvironment::discover(root.as_path(), &FabricBuiltins::default()).unwrap();
+    assert!(env.errors.is_empty(), "{:?}", env.errors);
+
+    // 1) register_data_only：默认上下文（tags 已合并、loaded_mods 含本侧所有模组 + 内置）
+    let mut plan = RegistryPlan::new();
+    let report = env.register_data_only(Side::Client, &mut plan).unwrap();
+    assert_eq!(
+        report.recipes, 3,
+        "plain + always + tag_ok; skipped={:?}",
+        report.skipped_conditions
+    );
+    assert_eq!(
+        report.skipped_conditions.len(),
+        3,
+        "{:?}",
+        report.skipped_conditions
+    );
+    let skipped_paths: Vec<&str> = report
+        .skipped_conditions
+        .iter()
+        .map(|(p, _)| p.as_str())
+        .collect();
+    assert!(skipped_paths.contains(&"condmod:recipe/never.json"));
+    assert!(skipped_paths.contains(&"condmod:recipe/missing_mod.json"));
+    assert!(skipped_paths.contains(&"condmod:recipe/custom.json"));
+    assert_eq!(plan.recipes().len(), 3);
+
+    // 2) 自定义上下文：额外打开 feature / 添加注册表 id 后条件可以通过
+    let mut ctx = ConditionContext::for_env(&env, Side::Client);
+    ctx.add_feature("minecraft:bundles")
+        .add_registry_ids(["minecraft:bedrock"]);
+    assert!(ctx.features.contains("minecraft:bundles"));
+    let mut plan2 = RegistryPlan::new();
+    let report2 = env
+        .register_data_only_with_context(Side::Client, &mut plan2, &ctx)
+        .unwrap();
+    assert_eq!(report2.recipes, 3);
+
+    // 3) run_fabric 也会按条件跳过，并在报告里体现
+    let mut host = RecordingHost::default();
+    let bus = EventBus::new();
+    let run = run_fabric(&env, Side::Client, &mut host, &bus).unwrap();
+    assert_eq!(run.recipes_registered, 3, "{:?}", run.skipped_conditions);
+    assert_eq!(run.skipped_conditions.len(), 3);
+    assert!(run
+        .skipped_conditions
+        .iter()
+        .any(|l| l.contains("never.json")));
+    // custom 条件的 warning 进报告
+    assert!(
+        run.warnings
+            .iter()
+            .any(|w| w.contains("unknown resource condition")),
+        "{:?}",
+        run.warnings
+    );
+    assert!(run
+        .summary_lines()
+        .iter()
+        .any(|l| l.starts_with("skipped by resource conditions: 3")));
+
+    // 4) CLI --run 输出里也能看到
+    let out = Command::new(bin())
+        .args(["fabric", root.to_str().unwrap(), "--run"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("recipes registered: 3"), "{stdout}");
+    assert!(
+        stdout.contains("skipped by resource conditions: 3"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn duplicate_versions_select_best_and_plain_strings_sort_lexicographically() {
+    let root = tmpdir("dedupe");
+    let j1 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"libmod","version":"1.2.0","environment":"*"}"#,
+        true,
+    )]);
+    let j2 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"libmod","version":"2.0.0","environment":"*"}"#,
+        true,
+    )]);
+    fs::write(root.join("libmod-1.2.0.jar"), j1).unwrap();
+    fs::write(root.join("libmod-2.0.0.jar"), j2).unwrap();
+
+    let env = FabricEnvironment::discover(root.as_path(), &FabricBuiltins::default()).unwrap();
+    assert!(env.errors.is_empty(), "{:?}", env.errors);
+    assert_eq!(env.mods.len(), 1, "only one version of a mod may be loaded");
+    assert_eq!(env.mods[0].metadata.version, "2.0.0");
+    assert!(env
+        .warnings
+        .iter()
+        .any(|w| w.contains("multiple versions found") && w.contains("selected 2.0.0")));
+    // 去重后依赖解析不再报 DuplicateModId
+    assert!(env.resolve_for_side(Side::Client).is_ok());
+
+    // 非 SemVer（纯字符串）版本：按官方文档字符串字典序，选 beta 而不是 alpha
+    let root2 = tmpdir("dedupe-plain");
+    let p1 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"plainmod","version":"alpha","environment":"*"}"#,
+        true,
+    )]);
+    let p2 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"plainmod","version":"beta","environment":"*"}"#,
+        true,
+    )]);
+    fs::write(root2.join("plain-a.jar"), p1).unwrap();
+    fs::write(root2.join("plain-b.jar"), p2).unwrap();
+    let env2 = FabricEnvironment::discover(root2.as_path(), &FabricBuiltins::default()).unwrap();
+    assert_eq!(env2.mods.len(), 1);
+    assert_eq!(env2.mods[0].metadata.version, "beta");
+}
+
+#[test]
+fn version_predicate_prerelease_trailing_dash_follows_docs() {
+    use horizon_loader::fabric::VersionPredicate;
+    use horizon_loader::Version;
+
+    // docs 示例：>26.2- <26.2 匹配 26.2 的所有预发布，不匹配 26.2 正式版
+    let pred = VersionPredicate::parse(">26.2- <26.2").unwrap();
+    assert!(pred.matches(&Version::parse("26.2-rc.1").unwrap()));
+    assert!(pred.matches(&Version::parse("26.2-pre-1").unwrap()));
+    assert!(!pred.matches(&Version::parse("26.2").unwrap()));
+    assert!(!pred.matches(&Version::parse("26.1").unwrap()));
+
+    // ~26.1-rc.2 = >=26.1-rc.2 <26.2-
+    let tilde = VersionPredicate::parse("~26.1-rc.2").unwrap();
+    assert!(tilde.matches(&Version::parse("26.1-rc.2").unwrap()));
+    assert!(tilde.matches(&Version::parse("26.1.2").unwrap()));
+    assert!(
+        tilde.matches(&Version::parse("26.1-snapshot-5").unwrap())
+            || tilde.matches(&Version::parse("26.1-beta.1").unwrap())
+    );
+    assert!(!tilde.matches(&Version::parse("26.1-rc.1").unwrap()));
+    assert!(!tilde.matches(&Version::parse("26.2").unwrap()));
+
+    // ^26.2 = >=26.2 <27-
+    let caret = VersionPredicate::parse("^26.2").unwrap();
+    assert!(caret.matches(&Version::parse("26.2").unwrap()));
+    assert!(caret.matches(&Version::parse("26.9.1").unwrap()));
+    assert!(!caret.matches(&Version::parse("26.1").unwrap()));
+    assert!(!caret.matches(&Version::parse("27.0.0").unwrap()));
 }

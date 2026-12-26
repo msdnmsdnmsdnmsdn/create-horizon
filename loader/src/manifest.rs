@@ -53,9 +53,12 @@ pub struct Manifest {
     /// 版本按本模组的 `version` 算。例如 `create-addon` 可以声明 `"provides": ["create-api"]`。
     #[serde(default)]
     pub provides: Vec<String>,
-    /// 不兼容方：`{"other-mod": "*"}` 或范围
+    /// 不兼容方：`{"other-mod": "*"}` 或范围（装了就报错）
     #[serde(default)]
     pub breaks: BTreeMap<String, String>,
+    /// 冲突方（对应 Fabric `conflicts` / Forge 的加载警告）：装了只给 warning，不阻止加载
+    #[serde(default)]
+    pub conflicts: BTreeMap<String, String>,
     /// Mixin/补丁声明（对应 Horizon 的 `native.mixin`）
     #[serde(default)]
     pub mixins: Vec<String>,
@@ -109,7 +112,10 @@ impl Manifest {
 
     pub fn from_path(path: &Path) -> Result<Self, ManifestError> {
         if !path.exists() {
-            return Err(ManifestError::Io(path.to_path_buf(), "file not found".into()));
+            return Err(ManifestError::Io(
+                path.to_path_buf(),
+                "file not found".into(),
+            ));
         }
         let text = fs::read_to_string(path)
             .map_err(|e| ManifestError::Io(path.to_path_buf(), e.to_string()))?;
@@ -121,10 +127,14 @@ impl Manifest {
 
     pub fn validate(&self) -> Result<(), ManifestError> {
         if self.schema_version != SCHEMA_VERSION {
-            return Err(ManifestError::UnsupportedSchema(PathBuf::new(), self.schema_version));
+            return Err(ManifestError::UnsupportedSchema(
+                PathBuf::new(),
+                self.schema_version,
+            ));
         }
         validate_mod_id(&self.id).map_err(ManifestError::InvalidId)?;
-        Version::parse(&self.version).map_err(|VersionError(e)| ManifestError::InvalidVersion(e))?;
+        Version::parse(&self.version)
+            .map_err(|VersionError(e)| ManifestError::InvalidVersion(e))?;
         if let Some(env) = &self.environment {
             if !matches!(env.as_str(), "*" | "client" | "server") {
                 return Err(ManifestError::InvalidEnv(env.clone()));
@@ -177,10 +187,15 @@ impl Manifest {
     }
 }
 
-/// 模组 id 规则（类似 Fabric）：2..=64 个字符，小写字母/数字/`_`/`-`。
+/// 模组 id 规则（对齐 Fabric Loader）：2..=64 个字符，必须以小写字母开头，
+/// 其余只能是小写字母/数字/`_`/`-`。
 pub fn validate_mod_id(id: &str) -> Result<(), String> {
     if id.len() < 2 || id.len() > 64 {
         return Err(format!("must be 2..=64 chars, got {}: {id}", id.len()));
+    }
+    let first_ok = id.chars().next().is_some_and(|c| c.is_ascii_lowercase());
+    if !first_ok {
+        return Err(format!("must start with a lowercase letter: {id}"));
     }
     if !id
         .chars()

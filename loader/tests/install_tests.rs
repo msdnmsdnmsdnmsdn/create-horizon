@@ -1,7 +1,7 @@
 //! 版本安装（Fabric Installer 风格）集成测试：选择版本文件夹 → 复制一份 → 注入加载器。
 
 use horizon_loader::install::{
-    install, InstallError, InstallRequest, LOADER_MAIN_CLASS, EMULATE_MAIN_ARG,
+    install, InstallError, InstallRequest, EMULATE_MAIN_ARG, LOADER_MAIN_CLASS,
 };
 use serde_json::Value;
 use std::fs;
@@ -14,7 +14,10 @@ fn bin() -> &'static str {
 }
 
 fn tmpdir(tag: &str) -> PathBuf {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     let dir = std::env::temp_dir().join(format!(
         "horizon-loader-install-{tag}-{}-{nanos}",
         std::process::id()
@@ -74,11 +77,17 @@ fn install_from_version_folder_copies_and_injects() {
 
     assert_eq!(report.original_version, "1.21.1");
     assert_eq!(report.new_version_id, "horizon-loader-0.1.0-1.21.1");
-    assert_eq!(report.new_dir, root.join("versions/horizon-loader-0.1.0-1.21.1"));
+    assert_eq!(
+        report.new_dir,
+        root.join("versions/horizon-loader-0.1.0-1.21.1")
+    );
     assert!(report.renamed_jar.is_some());
     assert_eq!(
         report.renamed_jar.as_ref().unwrap(),
-        &("1.21.1.jar".to_string(), "horizon-loader-0.1.0-1.21.1.jar".to_string())
+        &(
+            "1.21.1.jar".to_string(),
+            "horizon-loader-0.1.0-1.21.1.jar".to_string()
+        )
     );
 
     // 新文件夹：注入后的 json + 重命名的 jar + 复制的 natives；不含原 json
@@ -99,19 +108,31 @@ fn install_from_version_folder_copies_and_injects() {
     assert_eq!(doc["inheritsFrom"], "1.21.1");
     assert_eq!(doc["mainClass"], LOADER_MAIN_CLASS);
     assert_eq!(doc["libraries"].as_array().unwrap().len(), 1);
-    assert_eq!(doc["libraries"][0]["name"], "org.horizon:horizon-loader:0.1.0");
+    assert_eq!(
+        doc["libraries"][0]["name"],
+        "org.horizon:horizon-loader:0.1.0"
+    );
     let jvm = doc["arguments"]["jvm"].as_array().unwrap();
     assert!(jvm.iter().any(|v| v == "-Xmx2G"), "{jvm:?}");
-    assert!(jvm.iter().any(|v| v == "-Dhorizon.loader.version=0.1.0"), "{jvm:?}");
+    assert!(
+        jvm.iter().any(|v| v == "-Dhorizon.loader.version=0.1.0"),
+        "{jvm:?}"
+    );
     assert!(jvm.iter().any(|v| v == EMULATE_MAIN_ARG), "{jvm:?}");
     assert_eq!(doc["arguments"]["game"].as_array().unwrap().len(), 2);
     assert_eq!(doc["horizonLoader"]["loaderVersion"], "0.1.0");
-    assert_eq!(doc["horizonLoader"]["originalMainClass"], "net.minecraft.client.main.Main");
+    assert_eq!(
+        doc["horizonLoader"]["originalMainClass"],
+        "net.minecraft.client.main.Main"
+    );
     assert!(doc["time"].as_str().unwrap().ends_with('Z'));
     assert_eq!(doc["type"], "release");
 
     // 原版本文件夹不动
-    assert_eq!(fs::read_to_string(version_dir.join("1.21.1.json")).unwrap(), original_json_before);
+    assert_eq!(
+        fs::read_to_string(version_dir.join("1.21.1.json")).unwrap(),
+        original_json_before
+    );
     assert!(version_dir.join("1.21.1.jar").is_file());
 
     // launcher_profiles.json 新增启动配置，保留原配置与 selectedProfile
@@ -125,7 +146,10 @@ fn install_from_version_folder_copies_and_injects() {
     assert_eq!(entry["horizonLoaderVersion"], "0.1.0");
     assert!(entry["created"].as_str().unwrap().ends_with('Z'));
     assert!(entry["lastUsed"].as_str().unwrap().ends_with('Z'));
-    assert_eq!(report.profile_updated.as_deref(), Some(root.join("launcher_profiles.json").as_path()));
+    assert_eq!(
+        report.profile_updated.as_deref(),
+        Some(root.join("launcher_profiles.json").as_path())
+    );
 }
 
 #[test]
@@ -159,7 +183,10 @@ fn install_from_minecraft_root_needs_version_and_reports_available() {
     let doc = read_json(&report.new_dir.join("my-custom-name.json"));
     assert_eq!(doc["inheritsFrom"], "1.20.1");
     assert_eq!(doc["horizonLoader"]["inheritsFrom"], "1.20.1");
-    assert_eq!(doc["horizonLoader"]["originalMainClass"], "net.minecraft.client.main.Main");
+    assert_eq!(
+        doc["horizonLoader"]["originalMainClass"],
+        "net.minecraft.client.main.Main"
+    );
     assert!(report.new_dir.join("my-custom-name.jar").is_file());
 }
 
@@ -191,7 +218,10 @@ fn target_exists_force_dry_run_and_profile_toggle() {
     forced.force = true;
     install(&forced).unwrap();
     assert!(!marker.exists(), "force should replace target folder");
-    assert!(report.new_dir.join("horizon-loader-0.1.0-1.21.1.json").is_file());
+    assert!(report
+        .new_dir
+        .join("horizon-loader-0.1.0-1.21.1.json")
+        .is_file());
 }
 
 #[test]
@@ -222,14 +252,20 @@ fn loader_jar_is_placed_in_libraries_and_profile_can_be_disabled() {
     bad.version = Some("1.21.1".into());
     bad.new_id = Some("should-not-exist".into());
     bad.loader_jar = Some(root.join("nope.jar"));
-    assert!(matches!(install(&bad).unwrap_err(), InstallError::LoaderJarMissing(_)));
+    assert!(matches!(
+        install(&bad).unwrap_err(),
+        InstallError::LoaderJarMissing(_)
+    ));
     assert!(!root.join("versions/should-not-exist").exists());
 }
 
 #[test]
 fn cli_versions_and_install_commands() {
     let root = fake_minecraft("cli");
-    let out = Command::new(bin()).args(["versions", root.to_str().unwrap()]).output().unwrap();
+    let out = Command::new(bin())
+        .args(["versions", root.to_str().unwrap()])
+        .output()
+        .unwrap();
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     assert!(out.status.success(), "{text}");
     assert!(text.contains("1.21.1"), "{text}");
@@ -247,17 +283,36 @@ fn cli_versions_and_install_commands() {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout).to_string();
-    assert!(out.status.success(), "stdout: {text} stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stdout: {text} stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(text.contains("selected version: 1.21.1"), "{text}");
-    assert!(text.contains("new version id: horizon-loader-0.1.0-1.21.1"), "{text}");
-    assert!(text.contains("renamed jar: 1.21.1.jar -> horizon-loader-0.1.0-1.21.1.jar"), "{text}");
+    assert!(
+        text.contains("new version id: horizon-loader-0.1.0-1.21.1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("renamed jar: 1.21.1.jar -> horizon-loader-0.1.0-1.21.1.jar"),
+        "{text}"
+    );
     assert!(text.contains("injected: "), "{text}");
     assert!(text.contains("install ok"), "{text}");
-    assert!(root.join("versions/horizon-loader-0.1.0-1.21.1/horizon-loader-0.1.0-1.21.1.json").is_file());
+    assert!(root
+        .join("versions/horizon-loader-0.1.0-1.21.1/horizon-loader-0.1.0-1.21.1.json")
+        .is_file());
 
     // 重复安装不带 --force → 失败
     let out = Command::new(bin())
-        .args(["install", root.to_str().unwrap(), "--version", "1.21.1", "--loader-version", "0.1.0"])
+        .args([
+            "install",
+            root.to_str().unwrap(),
+            "--version",
+            "1.21.1",
+            "--loader-version",
+            "0.1.0",
+        ])
         .output()
         .unwrap();
     assert!(!out.status.success());

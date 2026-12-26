@@ -15,8 +15,8 @@
 
 pub mod bridge;
 pub mod config;
-pub mod fabric;
 pub mod events;
+pub mod fabric;
 pub mod graph;
 pub mod install;
 pub mod jar;
@@ -31,8 +31,9 @@ pub use bridge::{LogLevel, ModHostBridge, RecordingHost};
 pub use config::ConfigStore;
 pub use events::EventBus;
 pub use fabric::{
-    run_fabric, AccessWidenerInfo, FabricBuiltins, FabricEnvironment, FabricMod, FabricModJson,
-    FabricRunReport, MixinConfigInfo, NativeSupport, PayloadSummary, TagDef, TagIndex,
+    evaluate_resource_conditions, run_fabric, AccessWidenerInfo, ConditionContext,
+    ConditionOutcome, FabricBuiltins, FabricEnvironment, FabricMod, FabricModJson, FabricRunReport,
+    MixinConfigInfo, NativeSupport, PayloadSummary, TagDef, TagIndex,
 };
 pub use graph::{resolve, GraphError, LoadPlan};
 pub use loader::{
@@ -40,7 +41,7 @@ pub use loader::{
     LoadReport, ModContext, Phase, PhaseEvent,
 };
 pub use manifest::Side;
-pub use modlist::ModList;
 pub use manifest::{Entrypoints, Manifest, MANIFEST_FILE};
+pub use modlist::ModList;
 pub use registry::RegistryPlan;
 pub use version::{Version, VersionReq};

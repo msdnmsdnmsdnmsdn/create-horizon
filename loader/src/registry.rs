@@ -57,8 +57,9 @@ pub fn validate_identifier(id: &str) -> bool {
     };
     let ok = |s: &str| {
         !s.is_empty()
-            && s.chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-' | '.' | '/'))
+            && s.chars().all(|c| {
+                c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-' | '.' | '/')
+            })
     };
     ok(ns) && ok(path)
 }
@@ -112,12 +113,7 @@ impl RegistryPlan {
         Ok(())
     }
 
-    pub fn add_recipe(
-        &mut self,
-        owner: &str,
-        path: &str,
-        json: &str,
-    ) -> Result<(), RegistryError> {
+    pub fn add_recipe(&mut self, owner: &str, path: &str, json: &str) -> Result<(), RegistryError> {
         if path.is_empty() || path.starts_with('/') || path.contains("..") {
             return Err(RegistryError::InvalidPath(path.to_string()));
         }

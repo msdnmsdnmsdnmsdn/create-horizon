@@ -64,7 +64,8 @@ impl ModHostBridge for RecordingHost {
         if self.recipes.contains_key(&key) {
             return Err(format!("duplicate recipe on host: {key}"));
         }
-        self.recipes.insert(key, (recipe.owner.clone(), recipe.json.clone()));
+        self.recipes
+            .insert(key, (recipe.owner.clone(), recipe.json.clone()));
         Ok(())
     }
 

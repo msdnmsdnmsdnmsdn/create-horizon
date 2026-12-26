@@ -4,8 +4,8 @@
 //! - `horizon-loader modlist <mods-dir> list`：列出模组与启用/禁用状态。
 //! - `horizon-loader modlist <mods-dir> enable <id>` / `disable <id>`：改写 `mods.list.json`。
 
-use horizon_loader::config::set_path;
 use horizon_loader::bridge::RecordingHost;
+use horizon_loader::config::set_path;
 use horizon_loader::events::EventBus;
 use horizon_loader::fabric::{run_fabric, FabricBuiltins, FabricEnvironment, NativeSupport};
 use horizon_loader::install::{self, InstallRequest, VersionSummary};
@@ -174,7 +174,14 @@ fn cmd_modlist(args: &[String]) -> ExitCode {
                 eprintln!("save error: {e}");
                 return ExitCode::from(1);
             }
-            println!("{id} {}", if op == "enable" { "enabled" } else { "disabled" });
+            println!(
+                "{id} {}",
+                if op == "enable" {
+                    "enabled"
+                } else {
+                    "disabled"
+                }
+            );
             ExitCode::SUCCESS
         }
         Some(other) => {
@@ -216,11 +223,17 @@ fn cmd_config(args: &[String]) -> ExitCode {
             };
             match store.load(id) {
                 Ok(Some(value)) => {
-                    println!("{}", serde_json::to_string_pretty(value).unwrap_or_default());
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(value).unwrap_or_default()
+                    );
                     ExitCode::SUCCESS
                 }
                 Ok(None) => {
-                    eprintln!("no config for {id} ({} not found)", store.path_for(id).display());
+                    eprintln!(
+                        "no config for {id} ({} not found)",
+                        store.path_for(id).display()
+                    );
                     ExitCode::from(1)
                 }
                 Err(e) => {
@@ -340,7 +353,11 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
     println!(
         "discovered {} mod(s) for side {}",
         env.mods.len(),
-        if side == Side::Client { "client" } else { "server" }
+        if side == Side::Client {
+            "client"
+        } else {
+            "server"
+        }
     );
     let mut data_only = 0usize;
     let mut jvm_only = 0usize;
@@ -355,7 +372,11 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
             NativeSupport::DataOnly => "data-only (native)",
             NativeSupport::RequiresJvm => "requires-jvm",
         };
-        let side_tag = if m.manifest.supports_side(side) { "" } else { " [other side]" };
+        let side_tag = if m.manifest.supports_side(side) {
+            ""
+        } else {
+            " [other side]"
+        };
         println!(
             "  - {} {} [{tag}]{side_tag} source: {}",
             m.manifest.id,
@@ -376,8 +397,16 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
         if let Some(aw) = &m.access_widener {
             match &m.access_widener_info {
                 Some(info) => println!(
-                    "      accessWidener: {aw} ({} {}, entries: class={} method={} field={})",
-                    info.version, info.namespace, info.classes, info.methods, info.fields
+                    "      accessWidener: {aw} ({2} {0} {1}, entries: class={3} method={4} field={5} interface={6} enum={7} transitive={8})",
+                    info.version,
+                    info.namespace,
+                    info.header,
+                    info.classes,
+                    info.methods,
+                    info.fields,
+                    info.interfaces,
+                    info.enum_constants,
+                    info.transitive
                 ),
                 None => println!("      accessWidener: {aw} (unparsed / missing)"),
             }
@@ -411,7 +440,10 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
             );
         }
         if !m.missing_entrypoints.is_empty() {
-            println!("      missing entrypoint classes: {}", m.missing_entrypoints.join("; "));
+            println!(
+                "      missing entrypoint classes: {}",
+                m.missing_entrypoints.join("; ")
+            );
         }
         total_recipes += m.recipes.len();
     }
@@ -484,7 +516,9 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
 fn print_version_summary(v: &VersionSummary) {
     let tags: Vec<String> = [
         v.has_jar.then(|| "jar".to_string()),
-        v.inherits_from.as_ref().map(|p| format!("inheritsFrom={p}")),
+        v.inherits_from
+            .as_ref()
+            .map(|p| format!("inheritsFrom={p}")),
         v.main_class.as_ref().map(|m| format!("mainClass={m}")),
     ]
     .into_iter()
@@ -566,7 +600,11 @@ fn cmd_install(args: &[String]) -> ExitCode {
     println!("new version id: {}", report.new_version_id);
     println!(
         "{} {} ({} file(s))",
-        if report.dry_run { "would create" } else { "created" },
+        if report.dry_run {
+            "would create"
+        } else {
+            "created"
+        },
         report.new_dir.display(),
         report.copied_files.len()
     );
@@ -580,7 +618,11 @@ fn cmd_install(args: &[String]) -> ExitCode {
     if let Some(jar) = &report.library_jar {
         println!(
             "{} loader jar: {}",
-            if report.dry_run { "would place" } else { "placed" },
+            if report.dry_run {
+                "would place"
+            } else {
+                "placed"
+            },
             jar.display()
         );
     }

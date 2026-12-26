@@ -92,18 +92,34 @@ pub fn list_subdirs(path: &Path) -> DirBrowser {
 /// 安装结果面板的文本行（`report_lines` 由 GUI 和测试共用）。
 pub fn report_lines(r: &InstallReport) -> Vec<String> {
     let mut lines = Vec::new();
-    lines.push(format!("所选版本: {}  ({})", r.original_version, r.original_dir.display()));
+    lines.push(format!(
+        "所选版本: {}  ({})",
+        r.original_version,
+        r.original_dir.display()
+    ));
     lines.push(format!("新版本 id: {}", r.new_version_id));
-    lines.push(format!("{}: {}", if r.dry_run { "将创建" } else { "已创建" }, r.new_dir.display()));
+    lines.push(format!(
+        "{}: {}",
+        if r.dry_run { "将创建" } else { "已创建" },
+        r.new_dir.display()
+    ));
     if let Some((from, to)) = &r.renamed_jar {
         lines.push(format!("重命名 jar: {from} -> {to}"));
     }
     lines.push(format!("注入字段: {}", r.injected.join(", ")));
     if let Some(jar) = &r.library_jar {
-        lines.push(format!("{}加载器 jar: {}", if r.dry_run { "将放置" } else { "已放置" }, jar.display()));
+        lines.push(format!(
+            "{}加载器 jar: {}",
+            if r.dry_run { "将放置" } else { "已放置" },
+            jar.display()
+        ));
     }
     if let Some(p) = &r.profile_updated {
-        lines.push(format!("{}启动配置: {}", if r.dry_run { "将写入" } else { "已写入" }, p.display()));
+        lines.push(format!(
+            "{}启动配置: {}",
+            if r.dry_run { "将写入" } else { "已写入" },
+            p.display()
+        ));
     }
     lines.push(String::new());
     lines.push(format!("复制的文件 ({}):", r.copied_files.len()));
@@ -310,13 +326,21 @@ impl LauncherState {
         let mut req = InstallRequest::new(self.path.trim());
         req.version = self.selected.clone();
         let new_id = self.new_id.trim();
-        req.new_id = if new_id.is_empty() { None } else { Some(new_id.to_string()) };
+        req.new_id = if new_id.is_empty() {
+            None
+        } else {
+            Some(new_id.to_string())
+        };
         let lv = self.loader_version.trim();
         if !lv.is_empty() {
             req.loader_version = lv.to_string();
         }
         let jar = self.loader_jar.trim();
-        req.loader_jar = if jar.is_empty() { None } else { Some(PathBuf::from(jar)) };
+        req.loader_jar = if jar.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(jar))
+        };
         req.profile = self.profile;
         req.force = self.force;
         req.dry_run = dry_run;
@@ -326,7 +350,9 @@ impl LauncherState {
     /// 执行预览或安装；安装成功后刷新版本列表（保留结果面板）。
     pub fn run_install(&mut self, dry_run: bool) {
         if self.path.trim().is_empty() {
-            self.result = Some(Err("请先填写游戏目录或版本文件夹路径，并点「加载版本」。".into()));
+            self.result = Some(Err(
+                "请先填写游戏目录或版本文件夹路径，并点「加载版本」。".into()
+            ));
             return;
         }
         if self.selected.is_none() && !self.versions.is_empty() {
@@ -463,7 +489,11 @@ impl LauncherState {
                 view.order_line = format!(
                     "加载顺序（{}）: {}",
                     plan.order.len(),
-                    if plan.order.is_empty() { "(空)".to_string() } else { plan.order.join(" -> ") }
+                    if plan.order.is_empty() {
+                        "(空)".to_string()
+                    } else {
+                        plan.order.join(" -> ")
+                    }
                 );
                 if let Ok(index) = TagIndex::merge(&env, Side::Client) {
                     view.tag_lines = index.summary_lines();
@@ -476,10 +506,8 @@ impl LauncherState {
                             for line in report.summary_lines() {
                                 view.run_lines.push(format!("运行: {line}"));
                             }
-                            view.run_lines.push(format!(
-                                "宿主暂存（内存）: 配方={}",
-                                host.recipes.len()
-                            ));
+                            view.run_lines
+                                .push(format!("宿主暂存（内存）: 配方={}", host.recipes.len()));
                         }
                         Err(errs) => {
                             for e in errs {
@@ -504,7 +532,9 @@ fn setup_fonts(ctx: &egui::Context) {
     for path in CJK_FONT_CANDIDATES {
         if let Ok(bytes) = fs::read(path) {
             let data = egui::FontData::from_owned(bytes);
-            fonts.font_data.insert("cjk".to_owned(), std::sync::Arc::new(data));
+            fonts
+                .font_data
+                .insert("cjk".to_owned(), std::sync::Arc::new(data));
             fonts
                 .families
                 .entry(egui::FontFamily::Proportional)
@@ -553,233 +583,280 @@ impl eframe::App for InstallerApp {
         });
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                let s = &mut self.state;
-                let mut do_load = false;
-                let mut open_browser = false;
-                let mut select_version: Option<String> = None;
-                let mut open_mods_browser = false;
-                let mut do_check_fabric = false;
-                let mut action: Option<bool> = None; // Some(true)=预览, Some(false)=安装
-                let mut refresh = false;
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let s = &mut self.state;
+                    let mut do_load = false;
+                    let mut open_browser = false;
+                    let mut select_version: Option<String> = None;
+                    let mut open_mods_browser = false;
+                    let mut do_check_fabric = false;
+                    let mut action: Option<bool> = None; // Some(true)=预览, Some(false)=安装
+                    let mut refresh = false;
 
-                if s.tab == Tab::Install {
-                ui.group(|ui| {
-                    ui.strong("1. 选择游戏目录 / 版本文件夹");
-                    ui.horizontal(|ui| {
-                        ui.label("路径:");
-                        let resp = ui.add(
-                            egui::TextEdit::singleline(&mut s.path)
-                                .desired_width(460.0)
-                                .hint_text("/home/me/.minecraft 或 .../versions/1.21.1"),
-                        );
-                        if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                            do_load = true;
-                        }
-                        if ui.button("浏览…").clicked() {
-                            open_browser = true;
-                        }
-                        if ui.button("加载版本").clicked() {
-                            do_load = true;
-                        }
-                    });
-
-                    if let Some(err) = &s.load_error {
-                        ui.colored_label(egui::Color32::from_rgb(255, 120, 120), err);
-                    }
-                    if !s.layout_info.is_empty() {
-                        ui.colored_label(egui::Color32::from_gray(160), &s.layout_info);
-                    }
-
-                    if s.path.trim().is_empty() {
-                        ui.colored_label(
-                            egui::Color32::from_gray(160),
-                            "填写路径后点「加载版本」，或点「浏览…」逐级选择文件夹。",
-                        );
-                    } else if s.versions.is_empty() && s.load_error.is_none() {
-                        ui.colored_label(egui::Color32::from_gray(160), "这个目录里没有找到版本。");
-                    }
-
-                    egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                        for v in &s.versions {
-                            let selected = s.selected.as_deref() == Some(v.id.as_str());
-                            let mut tags = Vec::new();
-                            if v.is_loader_injected() {
-                                tags.push("已注入加载器");
-                            }
-                            if v.has_jar {
-                                tags.push("有 jar");
-                            }
-                            if let Some(parent) = &v.inherits_from {
-                                tags.push("inheritsFrom");
-                                let _ = parent;
-                            }
-                            let label = format!(
-                                "{}  {}  —  {}",
-                                v.id,
-                                if tags.is_empty() { String::new() } else { format!("[{}]", tags.join(" / ")) },
-                                v.dir.display()
-                            );
-                            if ui.selectable_label(selected, label).clicked() {
-                                select_version = Some(v.id.clone());
-                            }
-                        }
-                    });
-                });
-
-                ui.add_space(8.0);
-                ui.group(|ui| {
-                    ui.strong("2. 安装选项");
-                    ui.label("新版本名称（留空则用 horizon-loader-<加载器版本>-<所选版本>）:");
-                    if ui
-                        .add(egui::TextEdit::singleline(&mut s.new_id).desired_width(f32::INFINITY))
-                        .changed()
-                    {
-                        s.new_id_touched = true;
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label("加载器版本:");
-                        ui.add(egui::TextEdit::singleline(&mut s.loader_version).desired_width(90.0));
-                        ui.label("加载器 jar（可选）:");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut s.loader_jar)
-                                .desired_width(300.0)
-                                .hint_text("留空则不放置 jar"),
-                        );
-                    });
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut s.profile, "写入 launcher_profiles.json 启动配置");
-                        ui.checkbox(&mut s.force, "覆盖已存在的目标版本");
-                    });
-                });
-
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button("开始安装").clicked() {
-                        action = Some(false);
-                    }
-                    if ui.button("仅预览（不写入）").clicked() {
-                        action = Some(true);
-                    }
-                    if ui.button("刷新版本列表").clicked() {
-                        refresh = true;
-                    }
-                });
-
-                if let Some(err) = &s.load_error {
-                    let _ = err;
-                }
-
-                ui.add_space(10.0);
-                if let Some(res) = &s.result {
-                    ui.separator();
-                    ui.strong("3. 安装结果");
-                    match res {
-                        Ok(r) => {
-                            let text = if r.dry_run {
-                                format!("预览完成（未写入任何文件）：{}", r.new_version_id)
-                            } else {
-                                format!("安装完成：{}", r.new_version_id)
-                            };
-                            ui.colored_label(egui::Color32::from_rgb(110, 200, 140), text);
-                            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-                                for line in report_lines(r) {
-                                    ui.monospace(line);
+                    if s.tab == Tab::Install {
+                        ui.group(|ui| {
+                            ui.strong("1. 选择游戏目录 / 版本文件夹");
+                            ui.horizontal(|ui| {
+                                ui.label("路径:");
+                                let resp = ui.add(
+                                    egui::TextEdit::singleline(&mut s.path)
+                                        .desired_width(460.0)
+                                        .hint_text("/home/me/.minecraft 或 .../versions/1.21.1"),
+                                );
+                                if resp.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                {
+                                    do_load = true;
+                                }
+                                if ui.button("浏览…").clicked() {
+                                    open_browser = true;
+                                }
+                                if ui.button("加载版本").clicked() {
+                                    do_load = true;
                                 }
                             });
-                        }
-                        Err(e) => {
-                            ui.colored_label(egui::Color32::from_rgb(255, 110, 110), "安装失败");
-                            ui.monospace(e);
-                        }
-                    }
-                }
 
-                } else {
-                    // ---- Fabric 模组检查页 ----
-                    ui.group(|ui| {
-                        ui.strong("1. 选择 Fabric 模组目录 / 单个 jar");
-                        ui.horizontal(|ui| {
-                            ui.label("路径:");
-                            let resp = ui.add(
-                                egui::TextEdit::singleline(&mut s.mods_path)
-                                    .desired_width(460.0)
-                                    .hint_text("/home/me/.minecraft/mods 或 .../mymod.jar"),
-                            );
-                            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                                do_check_fabric = true;
+                            if let Some(err) = &s.load_error {
+                                ui.colored_label(egui::Color32::from_rgb(255, 120, 120), err);
                             }
-                            if ui.button("浏览…").clicked() {
-                                open_mods_browser = true;
+                            if !s.layout_info.is_empty() {
+                                ui.colored_label(egui::Color32::from_gray(160), &s.layout_info);
                             }
-                            if ui.button("开始检查").clicked() {
-                                do_check_fabric = true;
-                            }
-                        });
-                        ui.checkbox(
-                            &mut s.fabric_run_phases,
-                            "同时用内存宿主跑一遍加载器生命周期（不写盘、不改文件）",
-                        );
-                    });
 
-                    ui.add_space(8.0);
-                    if let Some(res) = &s.fabric_report {
-                        ui.separator();
-                        ui.strong("2. 检查结果");
-                        match res {
-                            Ok(view) => {
-                                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                                    for (kind, line) in view.all_lines() {
-                                        let color = match kind {
-                                            FabricLineKind::Head => egui::Color32::from_rgb(110, 200, 140),
-                                            FabricLineKind::Normal => egui::Color32::from_gray(225),
-                                            FabricLineKind::Dim => egui::Color32::from_gray(160),
-                                            FabricLineKind::Warn => egui::Color32::from_rgb(240, 200, 90),
-                                            FabricLineKind::Error => egui::Color32::from_rgb(255, 110, 110),
-                                            FabricLineKind::Ok => egui::Color32::from_rgb(120, 220, 160),
-                                        };
-                                        ui.colored_label(color, egui::RichText::new(line).monospace());
+                            if s.path.trim().is_empty() {
+                                ui.colored_label(
+                                    egui::Color32::from_gray(160),
+                                    "填写路径后点「加载版本」，或点「浏览…」逐级选择文件夹。",
+                                );
+                            } else if s.versions.is_empty() && s.load_error.is_none() {
+                                ui.colored_label(
+                                    egui::Color32::from_gray(160),
+                                    "这个目录里没有找到版本。",
+                                );
+                            }
+
+                            egui::ScrollArea::vertical()
+                                .max_height(220.0)
+                                .show(ui, |ui| {
+                                    for v in &s.versions {
+                                        let selected = s.selected.as_deref() == Some(v.id.as_str());
+                                        let mut tags = Vec::new();
+                                        if v.is_loader_injected() {
+                                            tags.push("已注入加载器");
+                                        }
+                                        if v.has_jar {
+                                            tags.push("有 jar");
+                                        }
+                                        if let Some(parent) = &v.inherits_from {
+                                            tags.push("inheritsFrom");
+                                            let _ = parent;
+                                        }
+                                        let label = format!(
+                                            "{}  {}  —  {}",
+                                            v.id,
+                                            if tags.is_empty() {
+                                                String::new()
+                                            } else {
+                                                format!("[{}]", tags.join(" / "))
+                                            },
+                                            v.dir.display()
+                                        );
+                                        if ui.selectable_label(selected, label).clicked() {
+                                            select_version = Some(v.id.clone());
+                                        }
                                     }
                                 });
+                        });
+
+                        ui.add_space(8.0);
+                        ui.group(|ui| {
+                            ui.strong("2. 安装选项");
+                            ui.label(
+                                "新版本名称（留空则用 horizon-loader-<加载器版本>-<所选版本>）:",
+                            );
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut s.new_id)
+                                        .desired_width(f32::INFINITY),
+                                )
+                                .changed()
+                            {
+                                s.new_id_touched = true;
                             }
-                            Err(e) => {
-                                ui.colored_label(egui::Color32::from_rgb(255, 110, 110), "检查失败");
-                                ui.monospace(e);
+                            ui.horizontal(|ui| {
+                                ui.label("加载器版本:");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut s.loader_version)
+                                        .desired_width(90.0),
+                                );
+                                ui.label("加载器 jar（可选）:");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut s.loader_jar)
+                                        .desired_width(300.0)
+                                        .hint_text("留空则不放置 jar"),
+                                );
+                            });
+                            ui.horizontal(|ui| {
+                                ui.checkbox(&mut s.profile, "写入 launcher_profiles.json 启动配置");
+                                ui.checkbox(&mut s.force, "覆盖已存在的目标版本");
+                            });
+                        });
+
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("开始安装").clicked() {
+                                action = Some(false);
+                            }
+                            if ui.button("仅预览（不写入）").clicked() {
+                                action = Some(true);
+                            }
+                            if ui.button("刷新版本列表").clicked() {
+                                refresh = true;
+                            }
+                        });
+
+                        if let Some(err) = &s.load_error {
+                            let _ = err;
+                        }
+
+                        ui.add_space(10.0);
+                        if let Some(res) = &s.result {
+                            ui.separator();
+                            ui.strong("3. 安装结果");
+                            match res {
+                                Ok(r) => {
+                                    let text = if r.dry_run {
+                                        format!("预览完成（未写入任何文件）：{}", r.new_version_id)
+                                    } else {
+                                        format!("安装完成：{}", r.new_version_id)
+                                    };
+                                    ui.colored_label(egui::Color32::from_rgb(110, 200, 140), text);
+                                    egui::ScrollArea::vertical()
+                                        .max_height(260.0)
+                                        .show(ui, |ui| {
+                                            for line in report_lines(r) {
+                                                ui.monospace(line);
+                                            }
+                                        });
+                                }
+                                Err(e) => {
+                                    ui.colored_label(
+                                        egui::Color32::from_rgb(255, 110, 110),
+                                        "安装失败",
+                                    );
+                                    ui.monospace(e);
+                                }
                             }
                         }
                     } else {
-                        ui.colored_label(
-                            egui::Color32::from_gray(160),
-                            "填写路径后点「开始检查」，或点「浏览…」选择目录。",
-                        );
-                    }
-                }
+                        // ---- Fabric 模组检查页 ----
+                        ui.group(|ui| {
+                            ui.strong("1. 选择 Fabric 模组目录 / 单个 jar");
+                            ui.horizontal(|ui| {
+                                ui.label("路径:");
+                                let resp = ui.add(
+                                    egui::TextEdit::singleline(&mut s.mods_path)
+                                        .desired_width(460.0)
+                                        .hint_text("/home/me/.minecraft/mods 或 .../mymod.jar"),
+                                );
+                                if resp.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                {
+                                    do_check_fabric = true;
+                                }
+                                if ui.button("浏览…").clicked() {
+                                    open_mods_browser = true;
+                                }
+                                if ui.button("开始检查").clicked() {
+                                    do_check_fabric = true;
+                                }
+                            });
+                            ui.checkbox(
+                                &mut s.fabric_run_phases,
+                                "同时用内存宿主跑一遍加载器生命周期（不写盘、不改文件）",
+                            );
+                        });
 
-                // 交互动作放到借用结束后再执行
-                if open_mods_browser {
-                    let path = s.mods_path.clone();
-                    s.open_browser_for(BrowserKind::ModsPath, Some(&path));
-                }
-                if do_check_fabric {
-                    s.check_fabric();
-                }
-                if open_browser {
-                    let path = s.path.clone();
-                    s.open_browser(Some(&path));
-                }
-                if let Some(id) = select_version {
-                    s.select_version(&id);
-                }
-                if do_load {
-                    s.load_versions();
-                }
-                if refresh {
-                    s.load_versions();
-                }
-                if let Some(dry) = action {
-                    s.run_install(dry);
-                }
-            });
+                        ui.add_space(8.0);
+                        if let Some(res) = &s.fabric_report {
+                            ui.separator();
+                            ui.strong("2. 检查结果");
+                            match res {
+                                Ok(view) => {
+                                    egui::ScrollArea::vertical()
+                                        .max_height(420.0)
+                                        .show(ui, |ui| {
+                                            for (kind, line) in view.all_lines() {
+                                                let color = match kind {
+                                                    FabricLineKind::Head => {
+                                                        egui::Color32::from_rgb(110, 200, 140)
+                                                    }
+                                                    FabricLineKind::Normal => {
+                                                        egui::Color32::from_gray(225)
+                                                    }
+                                                    FabricLineKind::Dim => {
+                                                        egui::Color32::from_gray(160)
+                                                    }
+                                                    FabricLineKind::Warn => {
+                                                        egui::Color32::from_rgb(240, 200, 90)
+                                                    }
+                                                    FabricLineKind::Error => {
+                                                        egui::Color32::from_rgb(255, 110, 110)
+                                                    }
+                                                    FabricLineKind::Ok => {
+                                                        egui::Color32::from_rgb(120, 220, 160)
+                                                    }
+                                                };
+                                                ui.colored_label(
+                                                    color,
+                                                    egui::RichText::new(line).monospace(),
+                                                );
+                                            }
+                                        });
+                                }
+                                Err(e) => {
+                                    ui.colored_label(
+                                        egui::Color32::from_rgb(255, 110, 110),
+                                        "检查失败",
+                                    );
+                                    ui.monospace(e);
+                                }
+                            }
+                        } else {
+                            ui.colored_label(
+                                egui::Color32::from_gray(160),
+                                "填写路径后点「开始检查」，或点「浏览…」选择目录。",
+                            );
+                        }
+                    }
+
+                    // 交互动作放到借用结束后再执行
+                    if open_mods_browser {
+                        let path = s.mods_path.clone();
+                        s.open_browser_for(BrowserKind::ModsPath, Some(&path));
+                    }
+                    if do_check_fabric {
+                        s.check_fabric();
+                    }
+                    if open_browser {
+                        let path = s.path.clone();
+                        s.open_browser(Some(&path));
+                    }
+                    if let Some(id) = select_version {
+                        s.select_version(&id);
+                    }
+                    if do_load {
+                        s.load_versions();
+                    }
+                    if refresh {
+                        s.load_versions();
+                    }
+                    if let Some(dry) = action {
+                        s.run_install(dry);
+                    }
+                });
         });
 
         // 文件夹浏览弹窗
@@ -794,28 +871,49 @@ impl eframe::App for InstallerApp {
                 .show(ctx, |ui| {
                     ui.label(format!("当前: {}", browser.path.display()));
                     if self.state.browser_kind == BrowserKind::ModsPath {
-                        ui.colored_label(egui::Color32::from_rgb(120, 220, 160), "选择模组目录（或包含 fabric.mod.json 的解包模组目录）");
+                        ui.colored_label(
+                            egui::Color32::from_rgb(120, 220, 160),
+                            "选择模组目录（或包含 fabric.mod.json 的解包模组目录）",
+                        );
                     } else if browser.kind_minecraft_root {
-                        ui.colored_label(egui::Color32::from_rgb(120, 220, 160), "检测到 Minecraft 目录（含 versions/）");
+                        ui.colored_label(
+                            egui::Color32::from_rgb(120, 220, 160),
+                            "检测到 Minecraft 目录（含 versions/）",
+                        );
                     } else if browser.kind_versions_dir {
-                        ui.colored_label(egui::Color32::from_rgb(120, 220, 160), "检测到 versions 目录");
+                        ui.colored_label(
+                            egui::Color32::from_rgb(120, 220, 160),
+                            "检测到 versions 目录",
+                        );
                     } else if browser.kind_version_folder {
-                        ui.colored_label(egui::Color32::from_rgb(120, 220, 160), "检测到版本文件夹");
+                        ui.colored_label(
+                            egui::Color32::from_rgb(120, 220, 160),
+                            "检测到版本文件夹",
+                        );
                     }
                     if let Some(err) = &browser.error {
                         ui.colored_label(egui::Color32::from_rgb(255, 110, 110), err);
                     }
-                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                        for d in &browser.dirs {
-                            let label = format!("[目录] {}{}", d.name, if d.is_version { "  [版本]" } else { "" });
-                            if ui.selectable_label(false, label).clicked() {
-                                browser_action = Some(BrowserAction::Enter(d.path.clone()));
+                    egui::ScrollArea::vertical()
+                        .max_height(320.0)
+                        .show(ui, |ui| {
+                            for d in &browser.dirs {
+                                let label = format!(
+                                    "[目录] {}{}",
+                                    d.name,
+                                    if d.is_version { "  [版本]" } else { "" }
+                                );
+                                if ui.selectable_label(false, label).clicked() {
+                                    browser_action = Some(BrowserAction::Enter(d.path.clone()));
+                                }
                             }
-                        }
-                    });
+                        });
                     ui.separator();
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(browser.parent.is_some(), egui::Button::new("上一级")).clicked() {
+                        if ui
+                            .add_enabled(browser.parent.is_some(), egui::Button::new("上一级"))
+                            .clicked()
+                        {
                             if let Some(p) = &browser.parent {
                                 browser_action = Some(BrowserAction::Enter(p.clone()));
                             }
@@ -879,8 +977,14 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn tmpdir(tag: &str) -> PathBuf {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!("horizon-loader-win-{tag}-{}-{nanos}", std::process::id()));
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-loader-win-{tag}-{}-{nanos}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -893,7 +997,9 @@ mod tests {
             fs::create_dir_all(&dir).unwrap();
             fs::write(
                 dir.join(format!("{id}.json")),
-                format!(r#"{{"id":"{id}","mainClass":"net.minecraft.client.main.Main","libraries":[]}}"#),
+                format!(
+                    r#"{{"id":"{id}","mainClass":"net.minecraft.client.main.Main","libraries":[]}}"#
+                ),
             )
             .unwrap();
             fs::write(dir.join(format!("{id}.jar")), b"jar").unwrap();
@@ -907,7 +1013,11 @@ mod tests {
         let root = fake_mc("state");
         let mut st = LauncherState::new(Some(root.display().to_string()), "0.1.0");
         assert_eq!(st.versions.len(), 2, "{:?}", st.load_error);
-        assert_eq!(st.selected.as_deref(), Some("1.20.1"), "默认选第一个未注入的版本");
+        assert_eq!(
+            st.selected.as_deref(),
+            Some("1.20.1"),
+            "默认选第一个未注入的版本"
+        );
         assert_eq!(st.new_id, "horizon-loader-0.1.0-1.20.1");
         assert!(st.layout_info.contains("Minecraft 目录"));
 
@@ -946,9 +1056,14 @@ mod tests {
         let done = st.result.as_ref().unwrap().as_ref().unwrap();
         assert!(!done.dry_run);
         assert_eq!(done.new_version_id, "horizon-loader-0.1.0-1.21.1");
-        assert!(root.join("versions/horizon-loader-0.1.0-1.21.1/horizon-loader-0.1.0-1.21.1.json").is_file());
+        assert!(root
+            .join("versions/horizon-loader-0.1.0-1.21.1/horizon-loader-0.1.0-1.21.1.json")
+            .is_file());
         assert_eq!(st.versions.len(), 3);
-        assert!(st.versions.iter().any(|v| v.id == "horizon-loader-0.1.0-1.21.1" && v.is_loader_injected()));
+        assert!(st
+            .versions
+            .iter()
+            .any(|v| v.id == "horizon-loader-0.1.0-1.21.1" && v.is_loader_injected()));
         assert_eq!(st.selected.as_deref(), Some("1.21.1"));
 
         // 再装一次（无 force）→ 失败结果
@@ -992,7 +1107,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "horizon-loader-win-fabric-{}-{}",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("datamod/data/datamod/recipe")).unwrap();
@@ -1016,7 +1134,10 @@ mod tests {
         let mut st = LauncherState::new(None, "0.1.0");
         assert_eq!(st.tab, Tab::Install);
         st.check_fabric();
-        assert!(matches!(st.fabric_report, Some(Err(_))), "empty path should be an error");
+        assert!(
+            matches!(st.fabric_report, Some(Err(_))),
+            "empty path should be an error"
+        );
 
         st.mods_path = root.display().to_string();
         st.fabric_run_phases = true;
@@ -1032,7 +1153,10 @@ mod tests {
         assert!(text.contains("data-only (native)"), "{text}");
         assert!(text.contains("requires-jvm"), "{text}");
         assert!(text.contains("加载顺序"), "{text}");
-        assert!(text.contains("运行: native/data-only initialized: 1"), "{text}");
+        assert!(
+            text.contains("运行: native/data-only initialized: 1"),
+            "{text}"
+        );
         assert!(text.contains("宿主暂存（内存）: 配方=1"), "{text}");
 
         // 浏览弹窗选目录后填到 mods_path，不动安装页的 path
@@ -1045,5 +1169,4 @@ mod tests {
         assert!(st.browser.is_none());
         let _ = fs::remove_dir_all(&root);
     }
-
 }

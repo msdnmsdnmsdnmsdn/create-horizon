@@ -26,7 +26,9 @@ impl std::fmt::Display for ConfigError {
         match self {
             ConfigError::Io(p, e) => write!(f, "{}: {e}", p.display()),
             ConfigError::Json(p, e) => write!(f, "{}: invalid json: {e}", p.display()),
-            ConfigError::NotObject(p) => write!(f, "{}: config root must be a JSON object", p.display()),
+            ConfigError::NotObject(p) => {
+                write!(f, "{}: config root must be a JSON object", p.display())
+            }
         }
     }
 }
@@ -80,7 +82,8 @@ impl ConfigStore {
     fn write_value(&self, mod_id: &str, value: &Value) -> Result<(), ConfigError> {
         let path = self.path_for(mod_id);
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| ConfigError::Io(parent.to_path_buf(), e.to_string()))?;
+            fs::create_dir_all(parent)
+                .map_err(|e| ConfigError::Io(parent.to_path_buf(), e.to_string()))?;
         }
         let text = serde_json::to_string_pretty(value)
             .map_err(|e| ConfigError::Json(path.clone(), e.to_string()))?;

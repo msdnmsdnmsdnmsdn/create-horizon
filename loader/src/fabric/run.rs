@@ -5,6 +5,7 @@
 //! 含 Java 入口点的模组（`RequiresJvm`）只完成元数据/依赖/资源加载，代码执行记录到
 //! `skipped_jvm` 并输出警告，不会假装已经运行。
 
+use super::conditions::{evaluate_resource_conditions, ConditionContext};
 use super::metadata::FabricBuiltins;
 use super::runtime::{FabricEnvironment, FabricMod};
 use crate::bridge::{LogLevel, ModHostBridge};
@@ -28,22 +29,39 @@ pub struct FabricRunReport {
     pub phases_run: usize,
     pub events_dispatched: usize,
     pub recipes_registered: usize,
+    /// 因 `fabric:load_conditions` 不满足而跳过的配方（`模组:配方路径 (原因)`）。
+    pub skipped_conditions: Vec<String>,
 }
 
 impl FabricRunReport {
     /// CLI 展示用的多行摘要。
     pub fn summary_lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
-        lines.push(format!("order: {}", if self.order.is_empty() { "(empty)".into() } else { self.order.join(", ") }));
+        lines.push(format!(
+            "order: {}",
+            if self.order.is_empty() {
+                "(empty)".into()
+            } else {
+                self.order.join(", ")
+            }
+        ));
         lines.push(format!(
             "native/data-only initialized: {}{}",
             self.loaded_data_only.len(),
-            if self.loaded_data_only.is_empty() { String::new() } else { format!(" ({})", self.loaded_data_only.join(", ")) }
+            if self.loaded_data_only.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", self.loaded_data_only.join(", "))
+            }
         ));
         lines.push(format!(
             "skipped (requires JVM): {}{}",
             self.skipped_jvm.len(),
-            if self.skipped_jvm.is_empty() { String::new() } else { format!(" ({})", self.skipped_jvm.join(", ")) }
+            if self.skipped_jvm.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", self.skipped_jvm.join(", "))
+            }
         ));
         lines.push(format!(
             "failed: {}{}",
@@ -65,6 +83,13 @@ impl FabricRunReport {
             "phases run: {}, events dispatched: {}, recipes registered: {}",
             self.phases_run, self.events_dispatched, self.recipes_registered
         ));
+        if !self.skipped_conditions.is_empty() {
+            lines.push(format!(
+                "skipped by resource conditions: {} ({})",
+                self.skipped_conditions.len(),
+                self.skipped_conditions.join("; ")
+            ));
+        }
         for w in &self.warnings {
             lines.push(format!("warning: {w}"));
         }
@@ -93,6 +118,7 @@ pub fn run_fabric(
         ..Default::default()
     };
     let mut registry = RegistryPlan::new();
+    let mut cond_ctx = ConditionContext::for_env(env, side);
 
     for id in &plan.order {
         let Some(m) = by_id.get(id.as_str()) else {
@@ -115,7 +141,30 @@ pub fn run_fabric(
 
         let mut failure: Option<String> = None;
         let mut added = 0usize;
+        // registry_contains 能看到到目前为止已注册的方块/物品 id
+        cond_ctx.include_registry_plan(&registry);
         for r in &m.recipes {
+            let outcome = evaluate_resource_conditions(&r.json, &cond_ctx);
+            if !outcome.passes {
+                let reason = outcome
+                    .reason
+                    .unwrap_or_else(|| "load conditions failed".to_string());
+                for w in &outcome.warnings {
+                    host.log(
+                        LogLevel::Warn,
+                        &format!("loader/fabric: '{id}' {}: {w}", r.path),
+                    );
+                    report.warnings.push(format!("{id}: {}: {w}", r.path));
+                }
+                host.log(
+                    LogLevel::Info,
+                    &format!("loader/fabric: '{id}' recipe {} skipped: {reason}", r.path),
+                );
+                report
+                    .skipped_conditions
+                    .push(format!("{id}:{} ({reason})", r.path));
+                continue;
+            }
             match registry.add_recipe(&r.owner, &r.path, &r.json) {
                 Ok(()) => added += 1,
                 Err(e) => {
@@ -125,7 +174,10 @@ pub fn run_fabric(
             }
         }
         if let Some(reason) = failure {
-            host.log(LogLevel::Error, &format!("loader/fabric: '{id}' failed: {reason}"));
+            host.log(
+                LogLevel::Error,
+                &format!("loader/fabric: '{id}' failed: {reason}"),
+            );
             report.failed.push((id.clone(), reason));
             continue;
         }
@@ -147,7 +199,8 @@ pub fn run_fabric(
 
     // 失败传播：依赖了失败模组的已加载模组也撤下（与 loader::run 一致）
     if !report.failed.is_empty() {
-        let mut failed_ids: BTreeSet<String> = report.failed.iter().map(|(id, _)| id.clone()).collect();
+        let mut failed_ids: BTreeSet<String> =
+            report.failed.iter().map(|(id, _)| id.clone()).collect();
         loop {
             let mut newly = Vec::new();
             for m in env.mods_for_side(side) {
@@ -165,7 +218,10 @@ pub fn run_fabric(
             for (id, dep) in newly {
                 failed_ids.insert(id.clone());
                 let reason = format!("depends on failed mod '{dep}'");
-                host.log(LogLevel::Error, &format!("loader/fabric: '{id}' skipped: {reason}"));
+                host.log(
+                    LogLevel::Error,
+                    &format!("loader/fabric: '{id}' skipped: {reason}"),
+                );
                 report.loaded_data_only.retain(|x| x != &id);
                 report.skipped_jvm.retain(|x| x != &id);
                 report.failed.push((id, reason));

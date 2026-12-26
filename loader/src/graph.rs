@@ -6,16 +6,47 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GraphError {
-    DuplicateModId { id: String, first: String, second: String },
-    MissingDependency { mod_id: String, dep: String, requirement: String },
-    VersionMismatch { mod_id: String, dep: String, requirement: String, found: String },
-    InvalidRequirement { mod_id: String, dep: String, requirement: String, error: String },
-    Cycle { chain: Vec<String> },
-    BreakViolation { mod_id: String, other: String, requirement: String, found: String },
+    DuplicateModId {
+        id: String,
+        first: String,
+        second: String,
+    },
+    MissingDependency {
+        mod_id: String,
+        dep: String,
+        requirement: String,
+    },
+    VersionMismatch {
+        mod_id: String,
+        dep: String,
+        requirement: String,
+        found: String,
+    },
+    InvalidRequirement {
+        mod_id: String,
+        dep: String,
+        requirement: String,
+        error: String,
+    },
+    Cycle {
+        chain: Vec<String>,
+    },
+    BreakViolation {
+        mod_id: String,
+        other: String,
+        requirement: String,
+        found: String,
+    },
     /// `loadAfter` / `loadBefore` 互相矛盾形成的环（依赖本身无环）。
-    OrderConflict { chain: Vec<String> },
+    OrderConflict {
+        chain: Vec<String>,
+    },
     /// 两个模组声明提供了同一个虚拟 id（或在 `provides` 里占了别的模组的真实 id）。
-    DuplicateProvides { id: String, first: String, second: String },
+    DuplicateProvides {
+        id: String,
+        first: String,
+        second: String,
+    },
 }
 
 impl std::fmt::Display for GraphError {
@@ -24,27 +55,54 @@ impl std::fmt::Display for GraphError {
             GraphError::DuplicateModId { id, first, second } => {
                 write!(f, "duplicate mod id '{id}' ({first} and {second})")
             }
-            GraphError::MissingDependency { mod_id, dep, requirement } => {
-                write!(f, "'{mod_id}' requires '{dep}' {requirement}, but it is not installed")
+            GraphError::MissingDependency {
+                mod_id,
+                dep,
+                requirement,
+            } => {
+                write!(
+                    f,
+                    "'{mod_id}' requires '{dep}' {requirement}, but it is not installed"
+                )
             }
-            GraphError::VersionMismatch { mod_id, dep, requirement, found } => write!(
+            GraphError::VersionMismatch {
+                mod_id,
+                dep,
+                requirement,
+                found,
+            } => write!(
                 f,
                 "'{mod_id}' requires '{dep}' {requirement}, but version {found} is installed"
             ),
-            GraphError::InvalidRequirement { mod_id, dep, requirement, error } => write!(
+            GraphError::InvalidRequirement {
+                mod_id,
+                dep,
+                requirement,
+                error,
+            } => write!(
                 f,
                 "'{mod_id}' has an invalid requirement for '{dep}' ({requirement}): {error}"
             ),
             GraphError::Cycle { chain } => write!(f, "dependency cycle: {}", chain.join(" -> ")),
-            GraphError::BreakViolation { mod_id, other, requirement, found } => write!(
+            GraphError::BreakViolation {
+                mod_id,
+                other,
+                requirement,
+                found,
+            } => write!(
                 f,
                 "'{mod_id}' breaks '{other}' {requirement}, but version {found} is installed"
             ),
             GraphError::OrderConflict { chain } => {
-                write!(f, "conflicting load order constraints: {}", chain.join(" -> "))
+                write!(
+                    f,
+                    "conflicting load order constraints: {}",
+                    chain.join(" -> ")
+                )
             }
             GraphError::DuplicateProvides { id, first, second } => write!(
-                f, "virtual mod id '{id}' is provided by both {first} and {second}"
+                f,
+                "virtual mod id '{id}' is provided by both {first} and {second}"
             ),
         }
     }
@@ -162,18 +220,39 @@ pub fn resolve(
         }
         for (dep, req_text) in &m.recommends {
             let Ok(req) = VersionReq::parse(req_text) else {
-                warnings.push(format!("{}: invalid recommend requirement for {dep}: {req_text}", m.id));
+                warnings.push(format!(
+                    "{}: invalid recommend requirement for {dep}: {req_text}",
+                    m.id
+                ));
                 continue;
             };
             match lookup(dep) {
-                None if dep != ENGINE_ID => {
-                    warnings.push(format!("{}: optional dependency '{dep}' is not installed", m.id))
-                }
+                None if dep != ENGINE_ID => warnings.push(format!(
+                    "{}: optional dependency '{dep}' is not installed",
+                    m.id
+                )),
                 Some(found) if !req.matches(&found.semver()) => warnings.push(format!(
                     "{}: optional dependency '{dep}' {} is outside {req_text}",
                     m.id, found.version
                 )),
                 _ => {}
+            }
+        }
+        for (other, req_text) in &m.conflicts {
+            let Ok(req) = VersionReq::parse(req_text) else {
+                warnings.push(format!(
+                    "{}: invalid conflict requirement for {other}: {req_text}",
+                    m.id
+                ));
+                continue;
+            };
+            if let Some(found) = lookup(other) {
+                if req.matches(&found.semver()) {
+                    warnings.push(format!(
+                        "{}: conflicts with '{other}' {} (installed version {})",
+                        m.id, req_text, found.version
+                    ));
+                }
             }
         }
         for (other, req_text) in &m.breaks {
@@ -208,7 +287,9 @@ pub fn resolve(
     for m in mods {
         for other in &m.load_after {
             if other == &m.id {
-                errors.push(GraphError::OrderConflict { chain: vec![m.id.clone(), m.id.clone()] });
+                errors.push(GraphError::OrderConflict {
+                    chain: vec![m.id.clone(), m.id.clone()],
+                });
                 continue;
             }
             if other == ENGINE_ID {
@@ -217,12 +298,17 @@ pub fn resolve(
             if let Some(target) = lookup(other) {
                 order_edges.push((target.id.as_str(), m.id.as_str()));
             } else {
-                warnings.push(format!("{}: loadAfter references uninstalled mod '{other}' (ignored)", m.id));
+                warnings.push(format!(
+                    "{}: loadAfter references uninstalled mod '{other}' (ignored)",
+                    m.id
+                ));
             }
         }
         for other in &m.load_before {
             if other == &m.id {
-                errors.push(GraphError::OrderConflict { chain: vec![m.id.clone(), m.id.clone()] });
+                errors.push(GraphError::OrderConflict {
+                    chain: vec![m.id.clone(), m.id.clone()],
+                });
                 continue;
             }
             if other == ENGINE_ID {
@@ -231,7 +317,10 @@ pub fn resolve(
             if let Some(target) = lookup(other) {
                 order_edges.push((m.id.as_str(), target.id.as_str()));
             } else {
-                warnings.push(format!("{}: loadBefore references uninstalled mod '{other}' (ignored)", m.id));
+                warnings.push(format!(
+                    "{}: loadBefore references uninstalled mod '{other}' (ignored)",
+                    m.id
+                ));
             }
         }
     }
@@ -318,8 +407,11 @@ pub fn resolve(
                     won.entry(*target).or_default().insert(m.id.as_str());
                 }
             }
-            let mut ready: BTreeSet<&str> =
-                deg.iter().filter(|(_, &d)| d == 0).map(|(&id, _)| id).collect();
+            let mut ready: BTreeSet<&str> = deg
+                .iter()
+                .filter(|(_, &d)| d == 0)
+                .map(|(&id, _)| id)
+                .collect();
             let mut seen = 0usize;
             while let Some(id) = ready.iter().next().copied() {
                 ready.remove(id);

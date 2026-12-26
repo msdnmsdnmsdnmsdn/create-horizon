@@ -147,8 +147,7 @@ fn needs_read(path: &str) -> bool {
         // assets/<ns>/...
         let after_ns = rest.split_once('/').map(|(_, r)| r).unwrap_or("");
         let cat = classify_asset_path(after_ns);
-        return matches!(cat, "lang" | "model" | "blockstate")
-            && path.ends_with(".json")
+        return matches!(cat, "lang" | "model" | "blockstate") && path.ends_with(".json")
             || path.ends_with("/sounds.json")
             || path == "sounds.json";
     }
@@ -179,10 +178,7 @@ where
             };
             summary.json_checked += 1;
             if cat == "tags" {
-                let after_tags = after_ns
-                    .split_once('/')
-                    .map(|(_, r)| r)
-                    .unwrap_or(after_ns);
+                let after_tags = after_ns.split_once('/').map(|(_, r)| r).unwrap_or(after_ns);
                 if let Some((registry, id)) = parse_tag_location(ns, after_tags) {
                     match parse_tag_json(&id, &registry, &text) {
                         Ok(tag) => summary.tags.push(tag),
@@ -301,10 +297,13 @@ impl TagIndex {
                 continue;
             };
             for tag in &m.payload.tags {
-                let entry = index.tags.entry(tag.id.clone()).or_insert_with(|| TagResolved {
-                    registry: tag.registry.clone(),
-                    ..Default::default()
-                });
+                let entry = index
+                    .tags
+                    .entry(tag.id.clone())
+                    .or_insert_with(|| TagResolved {
+                        registry: tag.registry.clone(),
+                        ..Default::default()
+                    });
                 if tag.replace {
                     entry.entries.clear();
                     entry.replaced_by.push(m.manifest.id.clone());
@@ -331,7 +330,11 @@ impl TagIndex {
             "tags: {} tag(s), {} total entr{}",
             self.tags.len(),
             self.total_entries(),
-            if self.total_entries() == 1 { "y" } else { "ies" }
+            if self.total_entries() == 1 {
+                "y"
+            } else {
+                "ies"
+            }
         )];
         for (id, t) in &self.tags {
             let replaced = if t.replaced_by.is_empty() {
@@ -376,8 +379,14 @@ mod tests {
     fn classifies_data_and_asset_paths() {
         assert_eq!(classify_data_path("recipe/foo.json"), "recipe");
         assert_eq!(classify_data_path("recipes/foo.json"), "recipe");
-        assert_eq!(classify_data_path("loot_tables/blocks/x.json"), "loot_table");
-        assert_eq!(classify_data_path("tags/block/mineable/pickaxe.json"), "tags");
+        assert_eq!(
+            classify_data_path("loot_tables/blocks/x.json"),
+            "loot_table"
+        );
+        assert_eq!(
+            classify_data_path("tags/block/mineable/pickaxe.json"),
+            "tags"
+        );
         assert_eq!(classify_data_path("advancements/a.json"), "advancement");
         assert_eq!(classify_data_path("weird/thing.json"), "other");
         assert_eq!(classify_asset_path("lang/en_us.json"), "lang");
@@ -409,7 +418,8 @@ mod tests {
             "assets/mymod/textures/item/a.png",
             "assets/mymod/sounds.json",
         ]);
-        let mut scan = scan_payload(&list, |p| match p {
+        let mut scan = scan_payload(&list, |p| {
+            match p {
             "data/mymod/recipe/a.json" => Some("{}".into()),
             "data/mymod/loot_table/chests/b.json" => Some("{ bad".into()),
             "data/mymod/tags/item/my_tag.json" => {
@@ -421,6 +431,7 @@ mod tests {
             "assets/mymod/models/item/a.json" => Some("{}".into()),
             "assets/mymod/sounds.json" => Some("{}".into()),
             _ => None,
+        }
         });
         let summary = std::mem::take(&mut scan.0);
         let warnings = scan.1;

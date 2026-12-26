@@ -81,8 +81,15 @@ pub struct InstallReport {
 pub enum InstallError {
     NotFound(PathBuf),
     NoVersionJson(PathBuf),
-    VersionNotSelected { versions_dir: PathBuf, available: Vec<String> },
-    VersionNotFound { versions_dir: PathBuf, version: String, available: Vec<String> },
+    VersionNotSelected {
+        versions_dir: PathBuf,
+        available: Vec<String>,
+    },
+    VersionNotFound {
+        versions_dir: PathBuf,
+        version: String,
+        available: Vec<String>,
+    },
     TargetExists(PathBuf),
     InvalidId(String),
     Io(PathBuf, String),
@@ -95,17 +102,32 @@ impl std::fmt::Display for InstallError {
         match self {
             InstallError::NotFound(p) => write!(f, "path not found: {}", p.display()),
             InstallError::NoVersionJson(p) => write!(f, "no version json found in {}", p.display()),
-            InstallError::VersionNotSelected { versions_dir, available } => write!(
+            InstallError::VersionNotSelected {
+                versions_dir,
+                available,
+            } => write!(
                 f,
                 "no version selected in {} (use --version <id>; available: {})",
                 versions_dir.display(),
-                if available.is_empty() { "<none>".to_string() } else { available.join(", ") }
+                if available.is_empty() {
+                    "<none>".to_string()
+                } else {
+                    available.join(", ")
+                }
             ),
-            InstallError::VersionNotFound { versions_dir, version, available } => write!(
+            InstallError::VersionNotFound {
+                versions_dir,
+                version,
+                available,
+            } => write!(
                 f,
                 "version '{version}' not found in {} (available: {})",
                 versions_dir.display(),
-                if available.is_empty() { "<none>".to_string() } else { available.join(", ") }
+                if available.is_empty() {
+                    "<none>".to_string()
+                } else {
+                    available.join(", ")
+                }
             ),
             InstallError::TargetExists(p) => write!(
                 f,
@@ -220,7 +242,10 @@ fn resolve_layout(path: &Path) -> Result<Layout, InstallError> {
     }
     // `path` 自身就是一个版本文件夹（含版本 json，或目录名不是 versions 但里面有 json）
     if version_json_in_dir(path).is_some() {
-        let versions_dir = path.parent().map(Path::to_path_buf).unwrap_or_else(|| path.to_path_buf());
+        let versions_dir = path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| path.to_path_buf());
         let root = versions_dir.parent().map(Path::to_path_buf);
         return Ok(Layout {
             versions_dir,
@@ -229,7 +254,9 @@ fn resolve_layout(path: &Path) -> Result<Layout, InstallError> {
         });
     }
     // `versions/` 目录
-    if path.file_name().and_then(|s| s.to_str()) == Some("versions") || looks_like_versions_dir(path) {
+    if path.file_name().and_then(|s| s.to_str()) == Some("versions")
+        || looks_like_versions_dir(path)
+    {
         return Ok(Layout {
             versions_dir: path.to_path_buf(),
             minecraft_root: path.parent().map(Path::to_path_buf),
@@ -241,7 +268,10 @@ fn resolve_layout(path: &Path) -> Result<Layout, InstallError> {
 
 /// 把 Unix 时间格式化成 `YYYY-MM-DDTHH:MM:SSZ`（UTC），用于版本 json 的 `time` 与启动配置的时间戳。
 pub fn iso8601_utc(time: SystemTime) -> String {
-    let secs = time.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    let secs = time
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as i64;
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
     let (h, m, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
@@ -292,7 +322,8 @@ pub fn build_injected_version_json(
     injected.push("mainClass".to_string());
 
     // Fabric 的版本 json：子版本只带自己的库，父版本的库通过 inheritsFrom 合并进来
-    let loader_lib = json!({ "name": format!("{LOADER_GROUP_ID}:{LOADER_ARTIFACT}:{loader_version}") });
+    let loader_lib =
+        json!({ "name": format!("{LOADER_GROUP_ID}:{LOADER_ARTIFACT}:{loader_version}") });
     out.insert("libraries".into(), json!([loader_lib]));
     injected.push("libraries".to_string());
 
@@ -302,9 +333,17 @@ pub fn build_injected_version_json(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let game = args.get("game").and_then(Value::as_array).cloned().unwrap_or_default();
+    let game = args
+        .get("game")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     args.insert("game".into(), Value::Array(game));
-    let mut jvm = args.get("jvm").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut jvm = args
+        .get("jvm")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let loader_args = [
         format!("-Dhorizon.loader.version={loader_version}"),
         EMULATE_MAIN_ARG.to_string(),
@@ -329,7 +368,10 @@ pub fn build_injected_version_json(
         .unwrap_or_default();
     meta.insert("loaderVersion".into(), json!(loader_version));
     meta.insert("inheritsFrom".into(), json!(original_version));
-    meta.insert("originalMainClass".into(), original.get("mainClass").cloned().unwrap_or(Value::Null));
+    meta.insert(
+        "originalMainClass".into(),
+        original.get("mainClass").cloned().unwrap_or(Value::Null),
+    );
     out.insert("horizonLoader".into(), Value::Object(meta));
     injected.push("horizonLoader".to_string());
 
@@ -355,19 +397,31 @@ fn inject_launcher_profile(
     let key = profile_key(new_version_id);
     {
         let Some(root) = doc.as_object_mut() else {
-            return Err(InstallError::Json(profiles_path.clone(), "root is not an object".into()));
+            return Err(InstallError::Json(
+                profiles_path.clone(),
+                "root is not an object".into(),
+            ));
         };
         let profiles = root
             .entry("profiles".to_string())
             .or_insert_with(|| Value::Object(Map::new()));
         let Some(map) = profiles.as_object_mut() else {
-            return Err(InstallError::Json(profiles_path.clone(), "profiles is not an object".into()));
+            return Err(InstallError::Json(
+                profiles_path.clone(),
+                "profiles is not an object".into(),
+            ));
         };
-        let mut entry = map.get(&key).and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut entry = map
+            .get(&key)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
         entry.insert("name".into(), json!(new_version_id));
         entry.insert("type".into(), json!("custom"));
         entry.insert("lastVersionId".into(), json!(new_version_id));
-        entry.entry("created".to_string()).or_insert_with(|| json!(now_iso));
+        entry
+            .entry("created".to_string())
+            .or_insert_with(|| json!(now_iso));
         entry.insert("lastUsed".into(), json!(now_iso));
         entry
             .entry("icon".to_string())
@@ -406,11 +460,17 @@ pub fn install(req: &InstallRequest) -> Result<InstallReport, InstallError> {
             (id, dir)
         }
         (None, Some(dir)) => {
-            let json_path = version_json_in_dir(dir).ok_or_else(|| InstallError::NoVersionJson(dir.clone()))?;
+            let json_path =
+                version_json_in_dir(dir).ok_or_else(|| InstallError::NoVersionJson(dir.clone()))?;
             let id = read_json(&json_path)
                 .ok()
                 .and_then(|v| v.get("id").and_then(Value::as_str).map(str::to_string))
-                .unwrap_or_else(|| dir.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string());
+                .unwrap_or_else(|| {
+                    dir.file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or_default()
+                        .to_string()
+                });
             (id, dir.clone())
         }
         (None, None) => {
@@ -436,8 +496,8 @@ pub fn install(req: &InstallRequest) -> Result<InstallReport, InstallError> {
     if new_dir.exists() && !req.force {
         return Err(InstallError::TargetExists(new_dir));
     }
-    let original_json_path =
-        version_json_in_dir(&original_dir).ok_or_else(|| InstallError::NoVersionJson(original_dir.clone()))?;
+    let original_json_path = version_json_in_dir(&original_dir)
+        .ok_or_else(|| InstallError::NoVersionJson(original_dir.clone()))?;
     let original_json = read_json(&original_json_path)?;
     let original_json_name = original_json_path
         .file_name()
@@ -477,7 +537,11 @@ pub fn install(req: &InstallRequest) -> Result<InstallReport, InstallError> {
     let new_jar_name = format!("{new_id}.jar");
     let mut plan_copy: Vec<(PathBuf, String, String)> = Vec::new(); // (src, rel, dst_rel)
     for entry in &entries {
-        let name = entry.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let name = entry
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
         if entry.is_dir() {
             let mut inner = Vec::new();
             collect_plan(entry, &name, &mut inner)?;
@@ -488,14 +552,21 @@ pub fn install(req: &InstallRequest) -> Result<InstallReport, InstallError> {
             if name == original_json_name {
                 continue; // 原 json 不再复制，替换为注入后的 <new-id>.json
             }
-            let dst_rel = if name == old_jar_name { new_jar_name.clone() } else { name.clone() };
+            let dst_rel = if name == old_jar_name {
+                new_jar_name.clone()
+            } else {
+                name.clone()
+            };
             plan_copy.push((entry.clone(), name, dst_rel));
         }
     }
     // 兼容：原版本 jar 命名不是 `<version>.jar`（比如定义在 json 的 jar 字段）时也尝试重命名
     if !plan_copy.iter().any(|(_, _, dst)| dst == &new_jar_name) {
         if let Some(jar_field) = original_json.get("jar").and_then(Value::as_str) {
-            if let Some(hit) = plan_copy.iter_mut().find(|(_, src_rel, _)| src_rel == jar_field) {
+            if let Some(hit) = plan_copy
+                .iter_mut()
+                .find(|(_, src_rel, _)| src_rel == jar_field)
+            {
                 hit.2 = new_jar_name.clone();
             }
         }
@@ -565,13 +636,8 @@ pub fn install(req: &InstallRequest) -> Result<InstallReport, InstallError> {
     // 5) 可选：注入 launcher_profiles.json
     if req.profile {
         if let Some(root) = &layout.minecraft_root {
-            profile_updated = inject_launcher_profile(
-                root,
-                &new_id,
-                &req.loader_version,
-                &now,
-                req.dry_run,
-            )?;
+            profile_updated =
+                inject_launcher_profile(root, &new_id, &req.loader_version, &now, req.dry_run)?;
             if profile_updated.is_none() && !req.dry_run {
                 warnings.push(format!(
                     "{} not found; skipped launcher profile injection",
@@ -598,7 +664,11 @@ pub fn install(req: &InstallRequest) -> Result<InstallReport, InstallError> {
     })
 }
 
-fn collect_plan(dir: &Path, prefix: &str, out: &mut Vec<(PathBuf, String)>) -> Result<(), InstallError> {
+fn collect_plan(
+    dir: &Path,
+    prefix: &str,
+    out: &mut Vec<(PathBuf, String)>,
+) -> Result<(), InstallError> {
     let mut entries: Vec<PathBuf> = fs::read_dir(dir)
         .map_err(io_err(dir))?
         .flatten()
@@ -606,7 +676,11 @@ fn collect_plan(dir: &Path, prefix: &str, out: &mut Vec<(PathBuf, String)>) -> R
         .collect();
     entries.sort();
     for entry in entries {
-        let name = entry.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let name = entry
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
         let rel = format!("{prefix}/{name}");
         if entry.is_dir() {
             collect_plan(&entry, &rel, out)?;
@@ -676,11 +750,22 @@ pub fn summarize_version(dir: &Path) -> Option<VersionSummary> {
         .get("id")
         .and_then(Value::as_str)
         .map(str::to_string)
-        .unwrap_or_else(|| dir.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string());
+        .unwrap_or_else(|| {
+            dir.file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default()
+                .to_string()
+        });
     Some(VersionSummary {
         has_jar: dir.join(format!("{id}.jar")).is_file(),
-        main_class: doc.get("mainClass").and_then(Value::as_str).map(str::to_string),
-        inherits_from: doc.get("inheritsFrom").and_then(Value::as_str).map(str::to_string),
+        main_class: doc
+            .get("mainClass")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        inherits_from: doc
+            .get("inheritsFrom")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         id,
         dir: dir.to_path_buf(),
         json_path,
@@ -695,7 +780,10 @@ mod tests {
     fn iso8601_formatting() {
         assert_eq!(iso8601_utc(UNIX_EPOCH), "1970-01-01T00:00:00Z");
         // 2026-12-26T00:00:00Z
-        assert_eq!(iso8601_utc(UNIX_EPOCH + std::time::Duration::from_secs(1_798_243_200)), "2026-12-26T00:00:00Z");
+        assert_eq!(
+            iso8601_utc(UNIX_EPOCH + std::time::Duration::from_secs(1_798_243_200)),
+            "2026-12-26T00:00:00Z"
+        );
     }
 
     #[test]
@@ -716,17 +804,29 @@ mod tests {
             "libraries": [{"name": "com.mojang:brigadier:1.0.18"}],
             "arguments": {"game": ["--username", "${auth_player_name}"], "jvm": ["-Xmx2G"]}
         });
-        let injected = build_injected_version_json(&original, "1.21.1", "horizon-loader-0.1.0-1.21.1", "0.1.0", "2026-12-26T00:00:00Z");
+        let injected = build_injected_version_json(
+            &original,
+            "1.21.1",
+            "horizon-loader-0.1.0-1.21.1",
+            "0.1.0",
+            "2026-12-26T00:00:00Z",
+        );
         assert_eq!(injected["id"], "horizon-loader-0.1.0-1.21.1");
         assert_eq!(injected["inheritsFrom"], "1.21.1");
         assert_eq!(injected["mainClass"], LOADER_MAIN_CLASS);
-        assert_eq!(injected["libraries"], json!([{ "name": "org.horizon:horizon-loader:0.1.0" }]));
+        assert_eq!(
+            injected["libraries"],
+            json!([{ "name": "org.horizon:horizon-loader:0.1.0" }])
+        );
         let jvm = injected["arguments"]["jvm"].as_array().unwrap();
         assert!(jvm.iter().any(|v| v == "-Xmx2G"));
         assert!(jvm.iter().any(|v| v == "-Dhorizon.loader.version=0.1.0"));
         assert!(jvm.iter().any(|v| v == EMULATE_MAIN_ARG));
         assert_eq!(injected["arguments"]["game"].as_array().unwrap().len(), 2);
-        assert_eq!(injected["horizonLoader"]["originalMainClass"], "net.minecraft.client.main.Main");
+        assert_eq!(
+            injected["horizonLoader"]["originalMainClass"],
+            "net.minecraft.client.main.Main"
+        );
         assert_eq!(injected["time"], "2026-12-26T00:00:00Z");
         // 原对象不被修改
         assert_eq!(original["id"], "1.21.1");

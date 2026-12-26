@@ -120,7 +120,8 @@ fn scan_bundle_recipes(owner: &str, dir: &Path) -> Result<Vec<RecipeDecl>, Disco
 /// 扫描 `dir`：支持 `<dir>/<mod>/horizon.mod.json` 与 `<dir>/<mod>.json` 两种布局。
 pub fn discover(dir: &Path) -> Result<Vec<DiscoveredMod>, DiscoverError> {
     let mut out = Vec::new();
-    let entries = fs::read_dir(dir).map_err(|e| DiscoverError::Io(dir.to_path_buf(), e.to_string()))?;
+    let entries =
+        fs::read_dir(dir).map_err(|e| DiscoverError::Io(dir.to_path_buf(), e.to_string()))?;
     for entry in entries {
         let entry = entry.map_err(|e| DiscoverError::Io(dir.to_path_buf(), e.to_string()))?;
         let path = entry.path();
@@ -211,11 +212,15 @@ impl ModContext<'_> {
     }
     pub fn block(&mut self, id: &str, template: &str) -> Result<(), String> {
         self.check_namespace(id)?;
-        self.registry.add_block(id, template).map_err(|e| e.to_string())
+        self.registry
+            .add_block(id, template)
+            .map_err(|e| e.to_string())
     }
     pub fn item(&mut self, id: &str, template: &str) -> Result<(), String> {
         self.check_namespace(id)?;
-        self.registry.add_item(id, template).map_err(|e| e.to_string())
+        self.registry
+            .add_item(id, template)
+            .map_err(|e| e.to_string())
     }
     pub fn recipe(&mut self, path: &str, json: &str) -> Result<(), String> {
         self.registry
@@ -270,7 +275,8 @@ pub fn run(
             .or_else(|| found.manifest.entrypoints.server.first())
             .or_else(|| found.manifest.entrypoints.client.first());
         let Some(entry_name) = entry else {
-            let msg = "no entrypoint declared (entrypoints.main/server/client all empty)".to_string();
+            let msg =
+                "no entrypoint declared (entrypoints.main/server/client all empty)".to_string();
             host.log(LogLevel::Error, &format!("loader: '{id}' failed: {msg}"));
             report.failed.push((id.clone(), msg));
             continue;
@@ -347,7 +353,10 @@ pub fn run(
             for (id, dep) in newly {
                 failed_ids.insert(id.clone());
                 let reason = format!("depends on failed mod '{dep}'");
-                host.log(LogLevel::Error, &format!("loader: '{id}' skipped: {reason}"));
+                host.log(
+                    LogLevel::Error,
+                    &format!("loader: '{id}' skipped: {reason}"),
+                );
                 report.loaded.retain(|x| x != &id);
                 report.failed.push((id, reason));
             }
@@ -356,7 +365,10 @@ pub fn run(
 
     // 把暂存注册表交给宿主
     if let Err(e) = host.apply_registry(&registry) {
-        host.log(LogLevel::Error, &format!("loader: host rejected registry: {e}"));
+        host.log(
+            LogLevel::Error,
+            &format!("loader: host rejected registry: {e}"),
+        );
         report.warnings.push(format!("host rejected registry: {e}"));
     }
     Ok(report)
