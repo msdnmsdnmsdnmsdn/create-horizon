@@ -18,6 +18,7 @@ pub mod config;
 pub mod fabric;
 pub mod events;
 pub mod graph;
+pub mod install;
 pub mod jar;
 pub mod loader;
 pub mod manifest;

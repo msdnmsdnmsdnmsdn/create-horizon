@@ -58,6 +58,19 @@
   **含 Java 入口点的模组** → `requires-jvm`：元数据、依赖、资源与配方都能原生加载，但 Java 字节码执行需要 JVM + `net.minecraft.*`/Fabric API 的 Java 兼容层（尚未实现）。
 - CLI：`horizon-loader fabric <mods-dir-or-jar> [--side client|server] [--minecraft <ver>] [--fabric-loader <ver>] [--java <ver>] [--fabric-api <ver|none>]`。
 
+## 版本安装（选版本 → 复制 → 注入）
+
+对齐原版 Fabric Installer 的客户端安装流程，细节见 [`docs/INSTALL.md`](../docs/INSTALL.md)：
+
+```bash
+horizon-loader versions <version-dir|versions-dir|minecraft-dir>
+horizon-loader install <path> --version 1.21.1 [--name <new-id>] [--loader-jar <path>] [--no-profile] [--force] [--dry-run]
+```
+
+- 选中的版本文件夹被复制到 `versions/<new-id>/`（jar 重命名为 `<new-id>.jar`，其余文件原样复制，原版本不动）；
+- 注入 `<new-id>.json`：`id` / `inheritsFrom` / `mainClass`（`org.horizon.loader.launch.Main`）/ `libraries`（`org.horizon:horizon-loader:<ver>`）/ `arguments.jvm`（`-Dhorizon.loader.version=...`、`-DFabricMcEmu=net.minecraft.client.main.Main`）/ `horizonLoader` 元信息；
+- 可选把 loader jar 放进 `libraries/org/horizon/horizon-loader/<ver>/`，并往 `launcher_profiles.json` 新增启动配置。
+
 ## 用法
 ```bash
 # 单元测试（本机离线可跑）
@@ -77,6 +90,10 @@ cargo run --manifest-path loader/Cargo.toml -- config loader/examples/mods set c
 
 # Fabric 兼容层：检查 Fabric 模组目录 / 单个 jar
 cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mods --side server
+
+# 版本安装：列出可选版本 / 安装到新版本（Fabric Installer 风格）
+cargo run --manifest-path loader/Cargo.toml -- versions <minecraft-dir>
+cargo run --manifest-path loader/Cargo.toml -- install <minecraft-dir> --version 1.21.1
 ```
 
 ## 现状 / 没做的

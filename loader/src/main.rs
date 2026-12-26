@@ -6,6 +6,7 @@
 
 use horizon_loader::config::set_path;
 use horizon_loader::fabric::{FabricBuiltins, FabricEnvironment, NativeSupport};
+use horizon_loader::install::{self, InstallRequest, VersionSummary};
 use horizon_loader::{discover, resolve, ConfigStore, ModList, Side, Version};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -20,6 +21,10 @@ fn usage() -> ExitCode {
     eprintln!("       horizon-loader config <mods-dir> set <id> <key[.subkey]> <json-value>");
     eprintln!(
         "       horizon-loader fabric <dir-or-jar> [--minecraft <ver>] [--fabric-loader <ver>] [--java <ver>] [--fabric-api <ver|none>] [--side client|server]"
+    );
+    eprintln!("       horizon-loader versions <version-dir|versions-dir|minecraft-dir>");
+    eprintln!(
+        "       horizon-loader install <version-dir|versions-dir|minecraft-dir> [--version <id>] [--name <new-id>] [--loader-version <ver>] [--loader-jar <path>] [--no-profile] [--force] [--dry-run]"
     );
     ExitCode::from(2)
 }
@@ -391,6 +396,128 @@ fn cmd_fabric(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn print_version_summary(v: &VersionSummary) {
+    let tags: Vec<String> = [
+        v.has_jar.then(|| "jar".to_string()),
+        v.inherits_from.as_ref().map(|p| format!("inheritsFrom={p}")),
+        v.main_class.as_ref().map(|m| format!("mainClass={m}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    println!("{}  ({})  {}", v.id, v.dir.display(), tags.join(" "));
+}
+
+/// `versions`：列出一个目录里可选的游戏版本（版本文件夹 / `versions/` / Minecraft 根目录都可以）。
+fn cmd_versions(args: &[String]) -> ExitCode {
+    let Some(path) = args.get(1) else {
+        return usage();
+    };
+    let path = Path::new(path);
+    if !path.exists() {
+        eprintln!("path not found: {}", path.display());
+        return ExitCode::from(1);
+    }
+    let versions_dir = if path.join("versions").is_dir() {
+        path.join("versions")
+    } else if install::version_json_in_dir(path).is_some() {
+        // 直接选了一个版本文件夹：把它自己也列出来
+        if let Some(sum) = install::summarize_version(path) {
+            print_version_summary(&sum);
+        }
+        return ExitCode::SUCCESS;
+    } else {
+        path.to_path_buf()
+    };
+    let versions = install::list_versions(&versions_dir);
+    if versions.is_empty() {
+        println!("no versions found in {}", versions_dir.display());
+        return ExitCode::SUCCESS;
+    }
+    println!("versions in {}:", versions_dir.display());
+    for v in versions {
+        if let Some(sum) = install::summarize_version(&versions_dir.join(&v)) {
+            print_version_summary(&sum);
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// `install`：Fabric Installer 风格——选择版本文件夹 → 复制一份新版本 → 注入加载器。
+fn cmd_install(args: &[String]) -> ExitCode {
+    let Some(path) = args.get(1) else {
+        return usage();
+    };
+    let flag = |name: &str| -> Option<String> {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    let has = |name: &str| args.iter().any(|a| a == name);
+    let mut req = InstallRequest::new(path);
+    req.version = flag("--version");
+    req.new_id = flag("--name");
+    if let Some(v) = flag("--loader-version") {
+        req.loader_version = v;
+    }
+    req.loader_jar = flag("--loader-jar").map(PathBuf::from);
+    req.profile = !has("--no-profile");
+    req.force = has("--force");
+    req.dry_run = has("--dry-run");
+
+    let report = match install::install(&req) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("install error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    println!(
+        "selected version: {} ({})",
+        report.original_version,
+        report.original_dir.display()
+    );
+    println!("new version id: {}", report.new_version_id);
+    println!(
+        "{} {} ({} file(s))",
+        if report.dry_run { "would create" } else { "created" },
+        report.new_dir.display(),
+        report.copied_files.len()
+    );
+    for f in &report.copied_files {
+        println!("  + {f}");
+    }
+    if let Some((from, to)) = &report.renamed_jar {
+        println!("renamed jar: {from} -> {to}");
+    }
+    println!("injected: {}", report.injected.join(", "));
+    if let Some(jar) = &report.library_jar {
+        println!(
+            "{} loader jar: {}",
+            if report.dry_run { "would place" } else { "placed" },
+            jar.display()
+        );
+    }
+    if let Some(p) = &report.profile_updated {
+        println!(
+            "{} launcher profile '{}' in {}",
+            if report.dry_run { "would add" } else { "added" },
+            report.new_version_id,
+            p.display()
+        );
+    }
+    for w in &report.warnings {
+        println!("warning: {w}");
+    }
+    if report.dry_run {
+        println!("dry-run: no files were written");
+    } else {
+        println!("install ok");
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -398,6 +525,8 @@ fn main() -> ExitCode {
         Some("modlist") => cmd_modlist(&args),
         Some("config") => cmd_config(&args),
         Some("fabric") => cmd_fabric(&args),
+        Some("versions") => cmd_versions(&args),
+        Some("install") => cmd_install(&args),
         _ => usage(),
     }
 }
