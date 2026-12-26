@@ -1289,3 +1289,185 @@ fn extended_and_plain_versions_resolve_in_dependency_graph() {
         "{errs_pb:?}"
     );
 }
+
+#[test]
+fn duplicate_version_selection_respects_dependency_constraints() {
+    use horizon_loader::graph::GraphError;
+
+    // 有 1.0.0 和 2.0.0 两个版本；依赖方要求 <2.0.0 → 选 1.0.0
+    let root = tmpdir("dedupe-constraint");
+    let j1 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"libmod","version":"1.0.0","environment":"*"}"#,
+        true,
+    )]);
+    let j2 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"libmod","version":"2.0.0","environment":"*"}"#,
+        true,
+    )]);
+    fs::write(root.join("libmod-1.0.0.jar"), j1).unwrap();
+    fs::write(root.join("libmod-2.0.0.jar"), j2).unwrap();
+    write_mod_dir(
+        &root,
+        "user",
+        r#"{"schemaVersion":1,"id":"user","version":"1.0.0","environment":"*","depends":{"libmod":"<2.0.0"}}"#,
+        &[],
+    );
+    let env = FabricEnvironment::discover(root.as_path(), &FabricBuiltins::default()).unwrap();
+    assert!(env.errors.is_empty(), "{:?}", env.errors);
+    assert_eq!(env.mods.len(), 2);
+    let lib = env.mods.iter().find(|m| m.manifest.id == "libmod").unwrap();
+    assert_eq!(
+        lib.manifest.version, "1.0.0",
+        "constraint <2.0.0 must pick 1.0.0"
+    );
+    assert!(env
+        .warnings
+        .iter()
+        .any(|w| w.contains("multiple versions found") && w.contains("selected 1.0.0")));
+    assert!(env.resolve_for_side(Side::Client).is_ok());
+
+    // breaks 约束：依赖方 breaks libmod >=2.0.0 → 选 1.0.0
+    let root_break = tmpdir("dedupe-breaks");
+    let j1 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"libmod","version":"1.0.0","environment":"*"}"#,
+        true,
+    )]);
+    let j2 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"libmod","version":"2.0.0","environment":"*"}"#,
+        true,
+    )]);
+    fs::write(root_break.join("libmod-1.0.0.jar"), j1).unwrap();
+    fs::write(root_break.join("libmod-2.0.0.jar"), j2).unwrap();
+    write_mod_dir(
+        &root_break,
+        "user",
+        r#"{"schemaVersion":1,"id":"user","version":"1.0.0","environment":"*","breaks":{"libmod":">=2.0.0"}}"#,
+        &[],
+    );
+    let env_b =
+        FabricEnvironment::discover(root_break.as_path(), &FabricBuiltins::default()).unwrap();
+    let lib_b = env_b
+        .mods
+        .iter()
+        .find(|m| m.manifest.id == "libmod")
+        .unwrap();
+    assert_eq!(lib_b.manifest.version, "1.0.0");
+    assert!(env_b.resolve_for_side(Side::Client).is_ok());
+
+    // 通过 provides 别名约束：libmod provides "libalias"，依赖方要求 libalias =1.0.0 → 选 1.0.0
+    let root_alias = tmpdir("dedupe-alias");
+    let j1 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"libmod","version":"1.0.0","environment":"*","provides":["libalias"]}"#,
+        true,
+    )]);
+    let j2 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"libmod","version":"2.0.0","environment":"*","provides":["libalias"]}"#,
+        true,
+    )]);
+    fs::write(root_alias.join("libmod-1.0.0.jar"), j1).unwrap();
+    fs::write(root_alias.join("libmod-2.0.0.jar"), j2).unwrap();
+    write_mod_dir(
+        &root_alias,
+        "user",
+        r#"{"schemaVersion":1,"id":"user","version":"1.0.0","environment":"*","depends":{"libalias":"=1.0.0"}}"#,
+        &[],
+    );
+    let env_a =
+        FabricEnvironment::discover(root_alias.as_path(), &FabricBuiltins::default()).unwrap();
+    let lib_a = env_a
+        .mods
+        .iter()
+        .find(|m| m.manifest.id == "libmod")
+        .unwrap();
+    assert_eq!(lib_a.manifest.version, "1.0.0");
+    assert!(env_a.resolve_for_side(Side::Client).is_ok());
+
+    // 没有任何版本满足约束：仍选最高的 2.0.0，给 warning，依赖解析如实报 VersionMismatch
+    let root_none = tmpdir("dedupe-none");
+    let j1 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"libmod","version":"1.0.0","environment":"*"}"#,
+        true,
+    )]);
+    let j2 = build_zip(&[(
+        "fabric.mod.json",
+        br#"{"schemaVersion":1,"id":"libmod","version":"2.0.0","environment":"*"}"#,
+        true,
+    )]);
+    fs::write(root_none.join("libmod-1.0.0.jar"), j1).unwrap();
+    fs::write(root_none.join("libmod-2.0.0.jar"), j2).unwrap();
+    write_mod_dir(
+        &root_none,
+        "user",
+        r#"{"schemaVersion":1,"id":"user","version":"1.0.0","environment":"*","depends":{"libmod":">=3.0.0"}}"#,
+        &[],
+    );
+    let env_n =
+        FabricEnvironment::discover(root_none.as_path(), &FabricBuiltins::default()).unwrap();
+    let lib_n = env_n
+        .mods
+        .iter()
+        .find(|m| m.manifest.id == "libmod")
+        .unwrap();
+    assert_eq!(lib_n.manifest.version, "2.0.0");
+    assert!(
+        env_n
+            .warnings
+            .iter()
+            .any(|w| w.contains("no candidate version satisfies all dependency constraints")),
+        "{:?}",
+        env_n.warnings
+    );
+    let errs = env_n.resolve_for_side(Side::Client).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e, GraphError::VersionMismatch { .. })),
+        "{errs:?}"
+    );
+}
+
+#[test]
+fn mixin_class_existence_is_checked() {
+    let root = tmpdir("mixin-classes");
+    write_mod_dir(
+        &root,
+        "mixcheck",
+        r#"{"schemaVersion":1,"id":"mixcheck","version":"1.0.0","environment":"*","mixins":["mixcheck.mixins.json"]}"#,
+        &[
+            (
+                "mixcheck.mixins.json",
+                r#"{"required":true,"package":"com.example.mixin","mixins":["PresentMixin","MissingMixin"],"client":["ClientMissing"]}"#,
+            ),
+            ("com/example/mixin/PresentMixin.class", "cafebabe"),
+        ],
+    );
+    let env = FabricEnvironment::discover(root.as_path(), &FabricBuiltins::default()).unwrap();
+    assert!(env.errors.is_empty(), "{:?}", env.errors);
+    assert!(
+        env.warnings
+            .iter()
+            .any(|w| w.contains("mixin class not found in mod: com.example.mixin.MissingMixin")),
+        "{:?}",
+        env.warnings
+    );
+    assert!(
+        env.warnings
+            .iter()
+            .any(|w| w.contains("mixin class not found in mod: com.example.mixin.ClientMissing")),
+        "{:?}",
+        env.warnings
+    );
+    assert!(
+        !env.warnings
+            .iter()
+            .any(|w| w.contains("com.example.mixin.PresentMixin")),
+        "existing mixin class should not warn: {:?}",
+        env.warnings
+    );
+}

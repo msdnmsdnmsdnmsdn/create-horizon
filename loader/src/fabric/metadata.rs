@@ -557,7 +557,12 @@ impl FabricModJson {
                     error: e.0,
                 })?;
             if let Some(found) = builtins.version_of(dep) {
-                let fv = Version::parse_fabric(found)
+                let found_norm = if dep == "minecraft" {
+                    normalize_minecraft_version(found)
+                } else {
+                    found.to_string()
+                };
+                let fv = Version::parse_fabric(&found_norm)
                     .map_err(|e| FabricMetaError::InvalidVersion(e.0))?;
                 if !pred.matches(&fv) {
                     return Err(FabricMetaError::BuiltinMismatch {
@@ -598,7 +603,12 @@ impl FabricModJson {
                     error: e.0,
                 })?;
             if let Some(found) = builtins.version_of(dep) {
-                let fv = Version::parse_fabric(found)
+                let found_norm = if dep == "minecraft" {
+                    normalize_minecraft_version(found)
+                } else {
+                    found.to_string()
+                };
+                let fv = Version::parse_fabric(&found_norm)
                     .map_err(|e| FabricMetaError::InvalidVersion(e.0))?;
                 if pred.matches(&fv) {
                     return Err(FabricMetaError::BuiltinBroken {
@@ -675,6 +685,51 @@ impl FabricModJson {
             .validate_fabric()
             .map_err(|e| FabricMetaError::Manifest(e.to_string()))?;
         Ok(manifest)
+    }
+}
+
+/// 按 Fabric 的 Minecraft 版本归一化规则（官方文档 Semantic Versioning 备注）把游戏版本号
+/// 转成可比较的扩展 SemVer：
+/// - `26.1` 本身就是 SemVer 扩展（右补 0 后等于 `26.1.0`）；
+/// - `26.1-snapshot-1` → `26.1-alpha.1`；
+/// - 未来预发布（Loader ≥0.8.8 起）`26.1-pre1` → `26.1-beta.1`；
+/// - `26.1-rc1` → `26.1-rc.1`。
+///
+/// 周快照（如 `26w14a`）需要 Fabric Loader 内置的版本映射表才能确定对应的正式版本号
+/// （文档例子 `26w14a` → `26.1.1-alpha.26.14.a`），这里无法凭空推断，原样返回（按纯字符串处理）。
+pub fn normalize_minecraft_version(raw: &str) -> String {
+    let raw = raw.trim();
+    let Some((base, suffix)) = raw.split_once('-') else {
+        return raw.to_string();
+    };
+    let base_ok = !base.is_empty()
+        && base
+            .split('.')
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    if !base_ok {
+        return raw.to_string();
+    }
+    let digits_only = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let take_num = |rest: &str| -> Option<String> {
+        let n = rest.trim_start_matches(['-', '.']);
+        if digits_only(n) {
+            Some(n.to_string())
+        } else {
+            None
+        }
+    };
+    let mapped = if let Some(rest) = suffix.strip_prefix("snapshot") {
+        take_num(rest).map(|n| format!("alpha.{n}"))
+    } else if let Some(rest) = suffix.strip_prefix("pre") {
+        take_num(rest).map(|n| format!("beta.{n}"))
+    } else if let Some(rest) = suffix.strip_prefix("rc") {
+        take_num(rest).map(|n| format!("rc.{n}"))
+    } else {
+        None
+    };
+    match mapped {
+        Some(sfx) => format!("{base}-{sfx}"),
+        None => raw.to_string(),
     }
 }
 
@@ -786,6 +841,46 @@ mod tests {
         // 非 SemVer：纯字符串版本原样保留，不塞进 build 元数据
         assert_eq!(coerce_version("mc1.21-build42"), "mc1.21-build42");
         assert!(Version::parse_fabric("mc1.21-build42").unwrap().is_plain());
+    }
+
+    #[test]
+    fn minecraft_version_normalization() {
+        assert_eq!(normalize_minecraft_version("26.1"), "26.1");
+        assert_eq!(
+            normalize_minecraft_version("26.1-snapshot-1"),
+            "26.1-alpha.1"
+        );
+        assert_eq!(
+            normalize_minecraft_version("26.1-snapshot5"),
+            "26.1-alpha.5"
+        );
+        assert_eq!(normalize_minecraft_version("26.1-pre1"), "26.1-beta.1");
+        assert_eq!(normalize_minecraft_version("26.1-pre-2"), "26.1-beta.2");
+        assert_eq!(normalize_minecraft_version("26.1-rc1"), "26.1-rc.1");
+        assert_eq!(normalize_minecraft_version("26.1-rc-2"), "26.1-rc.2");
+        // 无法映射的保持原样
+        assert_eq!(normalize_minecraft_version("26w14a"), "26w14a");
+        assert_eq!(normalize_minecraft_version("26.1-custom"), "26.1-custom");
+
+        // 快照按 alpha 与依赖谓词比较：>=26.1-alpha.1 <26.2 能匹配 26.1-snapshot-1
+        let builtins = FabricBuiltins {
+            minecraft: "26.1-snapshot-1".to_string(),
+            ..FabricBuiltins::default()
+        };
+        let json = r#"{"schemaVersion":1,"id":"snapmod","version":"1.0.0","depends":{"minecraft":">=26.1-alpha.1 <26.2"}}"#;
+        let manifest = FabricModJson::parse(json)
+            .unwrap()
+            .to_manifest(&builtins)
+            .unwrap();
+        assert!(!manifest.depends.contains_key("minecraft"));
+        let bad = r#"{"schemaVersion":1,"id":"snapmod","version":"1.0.0","depends":{"minecraft":">=26.1"}}"#;
+        assert!(matches!(
+            FabricModJson::parse(bad)
+                .unwrap()
+                .to_manifest(&builtins)
+                .unwrap_err(),
+            FabricMetaError::BuiltinMismatch { .. }
+        ));
     }
 
     #[test]

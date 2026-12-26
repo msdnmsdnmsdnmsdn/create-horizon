@@ -223,7 +223,18 @@ where
         };
         match read(&rel) {
             Some(text) => match parse_mixin_config(&cfg, &text) {
-                Ok(info) => mixin_config_infos.push(info),
+                Ok(info) => {
+                    // mixin 配置里声明的 mixin 类本身必须在模组包内存在（`package` + 类名 → .class）
+                    for class in info.full_class_names() {
+                        let path = format!("{}.class", class.replace('.', "/"));
+                        if !has(&path) {
+                            warnings.push(format!(
+                                "mixin class not found in mod: {class} (expected {path})"
+                            ));
+                        }
+                    }
+                    mixin_config_infos.push(info);
+                }
                 Err(e) => warnings.push(format!("mixin config invalid: {e}")),
             },
             None => warnings.push(format!("mixin config unreadable: {rel}")),
@@ -733,32 +744,88 @@ impl FabricEnvironment {
     /// 按 Fabric 规则「同一 id 只加载一个版本」挑最好的一个：可解析 SemVer 时按 SemVer 比大小，
     /// 解析不了按官方规则做字符串字典序比较；同版本时优先独立 jar/目录（非嵌套 jar）。
     fn dedupe_duplicate_ids(&mut self) {
+        // 官方 loader/index.md：Fabric Loader 会「尝试满足依赖并加载合适的版本」。
+        // 同一个 id 有多个候选版本时，先挑能满足其它模组 depends 约束、且不会被其它模组 breaks
+        // 的版本；有多个满足的按版本号挑最高（同版本优先非嵌套 jar）。没有任何版本满足约束时
+        // 退回最高版本并给 warning，后续依赖解析会如实报 VersionMismatch。
         let mut by_id: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (i, m) in self.mods.iter().enumerate() {
             by_id.entry(m.manifest.id.clone()).or_default().push(i);
         }
+        let pick_best = |candidates: &[usize]| -> Option<usize> {
+            let mut best: Option<usize> = None;
+            for &i in candidates {
+                let Some(cur) = best else {
+                    best = Some(i);
+                    continue;
+                };
+                let ord = version_order(
+                    &self.mods[i].metadata.version,
+                    &self.mods[cur].metadata.version,
+                );
+                let i_nested = matches!(self.mods[i].source, ModSource::NestedJar { .. });
+                let cur_nested = matches!(self.mods[cur].source, ModSource::NestedJar { .. });
+                let better = match ord {
+                    std::cmp::Ordering::Greater => true,
+                    std::cmp::Ordering::Equal => !i_nested && cur_nested,
+                    std::cmp::Ordering::Less => false,
+                };
+                if better {
+                    best = Some(i);
+                }
+            }
+            best
+        };
         let mut drop_idx: BTreeSet<usize> = BTreeSet::new();
+        let mut new_warnings: Vec<String> = Vec::new();
         for (id, idxs) in by_id {
             if idxs.len() < 2 {
                 continue;
             }
-            let mut best = idxs[0];
-            for &i in &idxs[1..] {
-                let ord = version_order(
-                    &self.mods[i].metadata.version,
-                    &self.mods[best].metadata.version,
-                );
-                let i_nested = matches!(self.mods[i].source, ModSource::NestedJar { .. });
-                let best_nested = matches!(self.mods[best].source, ModSource::NestedJar { .. });
-                let better = match ord {
-                    std::cmp::Ordering::Greater => true,
-                    std::cmp::Ordering::Equal => !i_nested && best_nested,
-                    std::cmp::Ordering::Less => false,
-                };
-                if better {
-                    best = i;
+            // 候选版本是否满足所有「外部模组」对它（或它 provides 的别名）的 depends / breaks 约束
+            let satisfies_all = |cand: usize| -> bool {
+                let cm = &self.mods[cand].manifest;
+                let cver = cm.semver();
+                let candidates: BTreeSet<usize> = idxs.iter().copied().collect();
+                let targets =
+                    |dep: &str| -> bool { dep == id || cm.provides.iter().any(|p| p == dep) };
+                for (j, other) in self.mods.iter().enumerate() {
+                    if candidates.contains(&j) {
+                        continue;
+                    }
+                    let om = &other.manifest;
+                    for (dep, req_text) in &om.depends {
+                        if !targets(dep) {
+                            continue;
+                        }
+                        if let Ok(req) = crate::version::VersionReq::parse(req_text) {
+                            if !req.matches(&cver) {
+                                return false;
+                            }
+                        }
+                    }
+                    for (broken, req_text) in &om.breaks {
+                        if !targets(broken) {
+                            continue;
+                        }
+                        if let Ok(req) = crate::version::VersionReq::parse(req_text) {
+                            if req.matches(&cver) {
+                                return false;
+                            }
+                        }
+                    }
                 }
-            }
+                true
+            };
+            let satisfying: Vec<usize> =
+                idxs.iter().copied().filter(|&i| satisfies_all(i)).collect();
+            let constrained = !satisfying.is_empty();
+            let pool = if constrained {
+                satisfying
+            } else {
+                idxs.clone()
+            };
+            let best = pick_best(&pool).unwrap_or(idxs[0]);
             let listed: Vec<String> = idxs
                 .iter()
                 .map(|&i| {
@@ -769,18 +836,25 @@ impl FabricEnvironment {
                     )
                 })
                 .collect();
-            self.warnings.push(format!(
+            new_warnings.push(format!(
                 "mod '{id}': multiple versions found [{}]; selected {} @ {}",
                 listed.join(", "),
                 self.mods[best].metadata.version,
                 self.mods[best].source.describe()
             ));
+            if !constrained {
+                new_warnings.push(format!(
+                    "mod '{id}': no candidate version satisfies all dependency constraints; selected {} anyway",
+                    self.mods[best].metadata.version
+                ));
+            }
             for &i in &idxs {
                 if i != best {
                     drop_idx.insert(i);
                 }
             }
         }
+        self.warnings.extend(new_warnings);
         if !drop_idx.is_empty() {
             let mut i = 0usize;
             self.mods.retain(|_| {

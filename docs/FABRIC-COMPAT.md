@@ -41,17 +41,17 @@ cargo run --manifest-path loader/Cargo.toml -- fabric loader/examples/fabric-mod
   - **谓词语法**：`*`、精确、`> >= < <= =`、`~`、`^`、通配符 `1.19.x` / `1.x` / `x`（`x`/`X`/`*` 可互换）、空格或逗号 AND、`||` OR、字符串数组 OR、操作符与版本间可留空格（`>= 0.14.9`）。
   - **预发布边界**（文档表逐项对齐）：`~26.1-rc.2` == `>=26.1-rc.2 <26.2-`、`^26.2` == `>=26.2 <27-`、`26.1.x` == `~26.1-`（匹配 `26.1-rc-3` 等快照，不匹配 `26.2` 含其预发布）、`1.x` == `^1-`、`>26.2- <26.2` 匹配 `26.2` 的所有预发布但不含 `26.2` 正式版；通配符/`~`/`^` 的上界统一带 `-` 后缀（下界也带 `-`，所以通配符会包含该版本自己的预发布）。
   - 展开成加载器 `VersionReq` 后走统一依赖图（`VersionReq` 也支持四段版本和 `=纯字符串`）。
-- **内置模组**：`minecraft`、`fabricloader`、`java`、`fabric-api` 由 `FabricBuiltins` 提供版本并在转换清单时校验消解；`fabric-api` 可以设为 `none`，此时依赖它的模组会报缺失。
+- **内置模组**：`minecraft`、`fabricloader`、`java`、`fabric-api` 由 `FabricBuiltins` 提供版本并在转换清单时校验消解；`fabric-api` 可以设为 `none`，此时依赖它的模组会报缺失。`minecraft` 版本按 Fabric 的归一化规则转成扩展 SemVer 再比较（`26.1-snapshot-1` → `26.1-alpha.1`、`26.1-pre1` → `26.1-beta.1`、`26.1-rc1` → `26.1-rc.1`；周快照 `26w14a` 需要 Fabric 的版本映射表，暂按纯字符串处理）。
 - **Fabric API 模块虚拟模组**：真实 Fabric 模组常直接依赖 `fabric-item-api-v1` / `fabric-lifecycle-events-v1` 等模块 id。兼容层默认声明 `DEFAULT_FABRIC_API_MODULES` 里的 50 余个模块 id 为已提供，模块版本默认为 `99.99.99`（`fabric_api_module_version`，覆盖真实模组常见的 `>=x` 依赖；可命令行覆盖或用 `--fabric-api-modules none` 关掉）。
 - **静态校验**（`fabric::checks`，不需要 JVM）：
   - 入口点类存在性：默认/`java` 适配器的入口点（支持 `com.example.Mod`、`com.example.Mod::method`、内部类 `Outer$Inner`）在 jar/目录里必须有对应 `.class`，缺失记入 `missing_entrypoints` 并给 warning（非默认适配器如 `kotlin` 不按类路径检查）；
-  - mixin 配置解析：`required`（默认 true）、`package`、`compatibilityLevel`、`refmap`、`mixins`/`client`/`server` 类列表、`injectors` 数量，JSON 非法给 warning；
+  - mixin 配置解析：`required`（默认 true）、`package`、`compatibilityLevel`、`refmap`、`mixins`/`client`/`server` 类列表、`injectors` 数量，JSON 非法给 warning；配置里声明的 mixin 类本身必须在包内有对应 `.class`（缺失给 warning）；
   - class tweaker 解析（对应官方 Class Tweakers 文档）：`classTweaker v1|v2 <namespace>`（兼容旧 `accessWidener v1|v2 <ns>`）头；指令 `[transitive-]accessible` / `[transitive-]extendable` / `[transitive-]mutable`、`[transitive-]inject-interface`、`[transitive-]extend-enum`（仅 v2）；class 只能 `accessible`/`extendable`，field 只能 `accessible`/`mutable` 且必须带描述符，method 只能 `accessible`/`extendable`/`mutable` 且必须带 `(...)` 描述符；`#` 行尾注释；非法给 warning；统计 class/method/field/interface/enum 条目数。
 - **发现**（`fabric::runtime`）：
   - 单个 `.jar`、解包的模组目录（含 `fabric.mod.json`）、mods 目录（扫描子目录与 `*.jar`）；
   - ZIP 读取器 `jar.rs`（存储 + deflate，无需外部 `unzip`）；
   - 嵌套 jar：`jars` 字段（缺失报错），老模组未写 `jars` 时扫描 `META-INF/jars/*.jar`，最大深度 3，无 `fabric.mod.json` 的嵌套库静默跳过；
-  - 同一 id 多个版本（例如 mods 目录旧版 + 别的模组嵌套 jar 里的新版）：按 Fabric「同一 id 只加载一个版本」规则挑一个——能解析成版本号的按 SemVer 比大小，否则按字符串字典序；同版本优先独立 jar/目录（非嵌套 jar）；并给 warning 说明候选列表与选中的版本；
+  - 同一 id 多个版本（例如 mods 目录旧版 + 别的模组嵌套 jar 里的新版）：按 Fabric「同一 id 只加载一个版本」规则挑一个——**先筛出满足其它模组 `depends` 约束且不被其它模组 `breaks` 的候选**（含 `provides` 别名），在满足的候选里挑版本最高的（能解析成版本号的按 SemVer，否则字典序；同版本优先独立 jar/目录）；没有任何候选满足约束时退回最高版本并给 warning，由依赖解析如实报 `VersionMismatch`；并给 warning 说明候选列表与选中的版本；
   - 单个坏模组只进 `errors`，不影响目录里其他模组。
 - **数据与资源**：`data/<ns>/recipe/**.json` 提取为 `RecipeDecl`；`assets/`、`data/` 其余文件列清单；校验声明的 mixin 配置、accessWidener 文件与 `icon` 是否真的在包内（缺失记 warning）；`data/<ns>/tags/<registry>/<name>.json` 解析并按加载顺序跨模组合并成 `TagIndex`（默认追加，`"replace": true` 清空覆盖）。
 - **资源条件**（`fabric::conditions`，按官方 [Resource Conditions](https://docs.fabricmc.net/develop/resource-conditions) 文档）：对 JSON 根里的 `fabric:load_conditions` 数组逐条求值，9 类内置条件 `fabric:true` / `fabric:false` / `fabric:not` / `fabric:and` / `fabric:or` / `fabric:all_mods_loaded` / `fabric:any_mods_loaded` / `fabric:tags_populated` / `fabric:features_enabled` / `fabric:registry_contains`（`registry_contains` 看当前已注册的方块/物品 id，`tags_populated` 看合并后的 `TagIndex`，`*_mods_loaded` 认 `provides` 别名与 Fabric API 虚拟模块）；**未知条件（例如模组自定义条件）不加载该资源并给 warning**（与 Fabric 行为一致）；不满足条件的配方由 `register_data_only` / `run_fabric` 跳过并计入 `skipped_conditions`。

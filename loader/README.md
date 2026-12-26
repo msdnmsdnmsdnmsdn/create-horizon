@@ -53,10 +53,11 @@
 
 - 直接读取 `fabric.mod.json`（按官方规范：`schemaVersion` 只接受 `1` 且要求是第一个字段；`jars` 支持 `[{"file":...}]` 对象写法与字符串写法；`breaks` 装了报错、`conflicts` 只 warning；`contributors` / `languageAdapters` / `icon` 校验；同 id 多版本按 SemVer/字典序挑一个）、`*.jar`、解包目录与嵌套 jar（Jar-in-Jar）；ZIP 读取内置（存储 + deflate），不需要 `unzip`。
 - Fabric 版本与谓词：扩展 SemVer（任意数量组件 `1.2.3.4`，右补 0 比较）+ 纯字符串版本（`alpha` 原样保留、字典序比较，谓词里按 `=`/`*` 匹配）；`~ ^ >= <= > < =`、通配符 `1.19.x`、`||`、数组 OR，以及文档里的预发布边界（`~26.1-rc.2` == `>=26.1-rc.2 <26.2-`、`^26.2` == `>=26.2 <27-`、`>26.2- <26.2`）；展开为 `VersionReq` 走统一依赖图。
-- 内置虚拟模组：`minecraft` / `fabricloader` / `java` / `fabric-api`，并默认提供 `fabric-api` 的 52 个模块 id（`fabric-item-api-v1`、`fabric-lifecycle-events-v1` 等；模块版本 `99.99.99` 可用 `--fabric-api-module-version` 覆盖、`--fabric-api-modules none` 关闭）。
+- 内置虚拟模组：`minecraft` / `fabricloader` / `java` / `fabric-api`，并默认提供 `fabric-api` 的 52 个模块 id（`fabric-item-api-v1`、`fabric-lifecycle-events-v1` 等；模块版本 `99.99.99` 可用 `--fabric-api-module-version` 覆盖、`--fabric-api-modules none` 关闭）；`minecraft` 版本按 Fabric 规则归一化（`26.1-snapshot-1` → `26.1-alpha.1`、`26.1-pre1` → `26.1-beta.1`、`26.1-rc1` → `26.1-rc.1`）。
+- 同一 mod id 多版本：优先挑满足其它模组 `depends` 约束且不被 `breaks` 的版本，再按版本号取最高；无满足者退回最高并 warning。
 - **纯数据/资源模组**（无 entrypoints / mixins / accessWidener）→ `data-only (native)`，配方直接进 `RegistryPlan`，可以原生运行；
   **含 Java 入口点的模组** → `requires-jvm`：元数据、依赖、资源与配方都能原生加载，但 Java 字节码执行需要 JVM + `net.minecraft.*`/Fabric API 的 Java 兼容层（尚未实现）。
-- 静态校验：入口点类是否存在（`missing_entrypoints`）、mixin 配置 JSON 解析（类列表/injectors/required）、class tweaker 完整解析（`classTweaker v1|v2`、`transitive-*`、`inject-interface`、`extend-enum`、字段/方法描述符与指令组合校验）。
+- 静态校验：入口点类是否存在（`missing_entrypoints`）、mixin 配置 JSON 解析（类列表/injectors/required/声明的 mixin 类 .class 是否存在）、class tweaker 完整解析（`classTweaker v1|v2`、`transitive-*`、`inject-interface`、`extend-enum`、字段/方法描述符与指令组合校验）。
 - 资源条件（`fabric:load_conditions`）：9 类内置条件求值（true/false/not/and/or/all_mods_loaded/any_mods_loaded/tags_populated/features_enabled/registry_contains），不满足的配方不加载并计入 `skipped_conditions`，未知条件给 warning。
 - 接入加载器生命周期：`fabric::run_fabric(env, side, host, bus)`（CLI `fabric ... --run`）按拓扑序初始化纯数据模组（按资源条件筛选配方进 `RegistryPlan`、广播 `loader.pre_init/init/post_init`）、跳过并警告 `requires-jvm` 模组、最后把注册计划交给 `ModHostBridge`；报告里的 `skipped_conditions` 在汇总行与窗口里都会显示。
 - CLI：`horizon-loader fabric <mods-dir-or-jar> [--side client|server] [--minecraft <ver>] [--fabric-loader <ver>] [--java <ver>] [--fabric-api <ver|none>] [--fabric-api-modules none] [--fabric-api-module-version <ver>] [--run]`。
